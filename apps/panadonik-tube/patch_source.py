@@ -42,6 +42,9 @@ def transform(path, text):
     if path.endswith("/MainUIData.java"):
         return replace_once(text, "mIsCardTextAutoScrollEnabled = Helpers.parseBoolean(split, 8, true);", "mIsCardTextAutoScrollEnabled = Helpers.parseBoolean(split, 8, false);")
     if path.endswith("/ExoMediaSourceFactory.java"):
+        text = replace_once(text,
+            "import com.liskovsoft.sharedutils.okhttp.OkHttpManager;",
+            "import com.liskovsoft.sharedutils.okhttp.OkHttpManager;\nimport okhttp3.OkHttpClient;")
         text = replace_once(text, "int source = tweaksData.getPlayerDataSource();",
             "int source = isPanadonikProxy() ? PlayerTweaksData.PLAYER_DATA_SOURCE_OKHTTP : tweaksData.getPlayerDataSource();")
         text = replace_once(text, "    /**\n     * Use OkHttp for networking",

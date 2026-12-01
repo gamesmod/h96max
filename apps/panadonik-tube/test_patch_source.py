@@ -7,8 +7,9 @@ class SourcePatchTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 replace_once(s, "old", "new")
     def test_media_client(self):
-        s = "int source = tweaksData.getPlayerDataSource();\n    /**\n     * Use OkHttp for networking\nOkHttpDataSourceFactory dataSourceFactory = new OkHttpDataSourceFactory(OkHttpManager.instance().getMediaClient(), USER_AGENT,"
+        s = "import com.liskovsoft.sharedutils.okhttp.OkHttpManager;\nint source = tweaksData.getPlayerDataSource();\n    /**\n     * Use OkHttp for networking\nOkHttpDataSourceFactory dataSourceFactory = new OkHttpDataSourceFactory(OkHttpManager.instance().getMediaClient(), USER_AGENT,"
         result = transform(next(p for p in PATHS if p.endswith("/ExoMediaSourceFactory.java")), s)
+        self.assertEqual(result.count("import okhttp3.OkHttpClient;"), 1)
         self.assertIn('PLAYER_DATA_SOURCE_OKHTTP', result)
         self.assertIn('proxySelector(java.net.ProxySelector.getDefault())', result)
         self.assertIn('isPanadonikProxy() ?', result)
