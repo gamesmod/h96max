@@ -346,7 +346,7 @@ jobs:
         with:
           name: panadonik-candidate-${{ steps.candidate.outputs.source_sha }}
           run-id: ${{ steps.candidate.outputs.run_id }}
-          github-token: ${{ steps.candidate.outputs.github_token }}
+          github-token: ${{ github.token }}
           path: release
 
       - name: Verify candidate and target-device evidence
