@@ -18,12 +18,12 @@ release/notes/*
 !release/notes/0.4.9.txt
 !release/notes/0.4.10.txt
 !release/notes/0.4.11.txt
+!release/notes/0.4.12.txt
 
 # Сторонние и исследовательские входы — не в git (скачивает tools/fetch-third-party.sh)
 /dl/apk/
 /dl/webview/
 /dl/torrserver/
-/dl/dicio/
 /dl/rustore/
 /dl/fw/
 # В dl/a12 держим только очищенные стоковые входы CI; остальное игнорируем
@@ -91,6 +91,7 @@ __pycache__/
 !/a9fw/bcm4334.hcd
 !/a9fw/fw_bcm4334b1_ag.bin
 !/a9fw/fw_bcm4334b1_ag_apsta.bin
+!/bcm4334-research/fw/*.bin
 !/stock/vfd/vfdsrv
 !/overlay-wifi/TvboxWifiOverlay.apk
 !/prebuilt/stock-filemanager/FileExploresky.apk

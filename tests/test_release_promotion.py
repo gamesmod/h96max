@@ -31,7 +31,8 @@ class CandidatePromotionTests(unittest.TestCase):
         self.git("commit", "-qm", "candidate")
         self.source = self.git("rev-parse", "HEAD")
         evidence = {"candidate": {"actions_run_id": 42, "source_commit": self.source}}
-        (self.repo / "docs/release-qa/9.9.9.json").write_text(json.dumps(evidence), encoding="utf-8")
+        for name in ("9.9.9.json", "9.9.9-dev.json"):
+            (self.repo / "docs/release-qa" / name).write_text(json.dumps(evidence), encoding="utf-8")
         self.git("add", "docs")
         self.git("commit", "-qm", "evidence")
         self.head = self.git("rev-parse", "HEAD")
@@ -51,11 +52,11 @@ class CandidatePromotionTests(unittest.TestCase):
         result = subprocess.run(["git", *args], cwd=self.repo, capture_output=True, text=True, check=True)
         return result.stdout.strip()
 
-    def run_selection(self):
+    def run_selection(self, tag='dev-v9.9.9'):
         payload = self.base / "run.json"
         payload.write_text(json.dumps(self.run_data), encoding="utf-8")
         env = dict(os.environ, PATH=str(self.base / "bin") + os.pathsep + os.environ["PATH"],
-                   MOCK_RUN_JSON=str(payload), GITHUB_REF_NAME="dev-v9.9.9", GITHUB_SHA=self.head,
+                   MOCK_RUN_JSON=str(payload), GITHUB_REF_NAME=tag, GITHUB_REF="refs/tags/" + tag, GITHUB_SHA=self.head,
                    GITHUB_REPOSITORY="example/project", GITHUB_OUTPUT=str(self.base / "output"))
         return subprocess.run(["bash", "-c", self.script], cwd=self.repo, env=env,
                               capture_output=True, text=True, check=False)
@@ -66,6 +67,13 @@ class CandidatePromotionTests(unittest.TestCase):
         outputs = (self.base / "output").read_text(encoding="utf-8")
         self.assertIn("run_id=42\n", outputs)
         self.assertIn("source_sha=" + self.source + "\n", outputs)
+
+    def test_stable_still_selects_its_own_evidence(self):
+        result = self.run_selection("v9.9.9")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        outputs = (self.base / "output").read_text(encoding="utf-8")
+        self.assertIn("channel=stable\n", outputs)
+        self.assertIn("evidence=docs/release-qa/9.9.9.json\n", outputs)
 
     def test_candidate_selection_rejects_failed_run(self):
         self.run_data["conclusion"] = "failure"

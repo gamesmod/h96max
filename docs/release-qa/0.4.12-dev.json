@@ -1,0 +1,14 @@
+{
+  "version": "0.4.12",
+  "channel": "dev",
+  "hardware_acceptance": "not_verified",
+  "candidate": {
+    "actions_run_id": 47536601586,
+    "source_commit": "256fa62ba9bbfade81aeb131e24d5918f9cfe5c4",
+    "ota_sha256": "6acb997d5c50cb1057c4884ae97dd3a7b36bf26a708d2cf693ad19a98e96b613"
+  },
+  "limitations": [
+    "Hardware acceptance pending",
+    "Installation wipes user data"
+  ]
+}
