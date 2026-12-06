@@ -360,7 +360,7 @@ jobs:
           exclusions=(':(exclude)docs/release-qa/**')
           # One-time promotion of the exact 0.4.12 OTA built before this policy change.
           if [[ "$channel" == dev && "$version" == 0.4.12 && "$source_sha" == 256fa62ba9bbfade81aeb131e24d5918f9cfe5c4 && "$run_id" == 47536601586 ]]; then
-            exclusions+=(':(exclude).github/workflows/release.yml' ':(exclude)AGENTS.md' ':(exclude)docs/AGENTS-REFERENCE.md' ':(exclude)docs/release-quality-gate.md' ':(exclude)README.md' ':(exclude)tests/test_release_evidence.py')
+            exclusions+=(':(exclude).github/workflows/release.yml' ':(exclude)AGENTS.md' ':(exclude)docs/AGENTS-REFERENCE.md' ':(exclude)docs/release-quality-gate.md' ':(exclude)README.md' ':(exclude)tests/test_release_evidence.py' ':(exclude)tests/test_release_promotion.py')
           fi
           git diff --quiet "$source_sha" "$GITHUB_SHA" -- . "${exclusions[@]}"
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run_id" > /tmp/candidate-run.json
