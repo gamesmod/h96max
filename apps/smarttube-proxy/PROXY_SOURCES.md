@@ -18,3 +18,20 @@
 Метаданные GitHub на дату прогона указывали GPL-3.0 для Proxifly, CC-BY-4.0 для Proxmint и MIT для репозиториев vakhov, monosans, Dahono, FusionProxies и ProxyScrape. Лицензия репозитория ProxyScrape не описывает условия API v2. Условия HTTP API ProxyScrape и Geonode для перераспространения данных не подтверждены. APK содержит конфигурацию URL, без копий списков.
 
 У приложения отдельный интервал опроса 15 минут. Импорт принимает массив объектов с уникальным `id`, форматом `txt` или `geonode`, HTTPS-массивом `urls` и необязательными `enabled` и `protocols`. Применяйте только доверенные конфигурации.
+
+## Расширение до 16 издателей
+
+6 декабря 2026 года около 18:35 UTC повторный прогон из сети разработки с пустым кешем загрузил данные от 15 из 16 издателей (без Geonode). После дедупликации осталось 19 555 комбинаций протокол/IP/порт. Число записей зависит от состояния списков; удвоено число издателей в конфигурации.
+
+| Новый издатель и прямой адрес | Формат | Интервал по документации издателя | HTTP / SOCKS5 |
+|---|---|---|---:|
+| [TheSpeedX](https://raw.githubusercontent.com/TheSpeedX/PROXY-List/master/socks5.txt) | TXT по протоколу | Не подтверждён | 2004 / 1708 |
+| [ShiftyTR](https://raw.githubusercontent.com/ShiftyTR/Proxy-List/master/socks5.txt) | TXT по протоколу | 1 час | 40 / 279 |
+| [roosterkid](https://raw.githubusercontent.com/roosterkid/openproxylist/main/SOCKS5_RAW.txt) | TXT SOCKS5 | Не подтверждён | — / 6 |
+| [sunny9577](https://raw.githubusercontent.com/sunny9577/proxy-scraper/master/generated/socks5_proxies.txt) | TXT по протоколу | В README указаны 3 часа и значок 10 минут; фактический интервал не подтверждён | 262 / 144 |
+| [jetkai](https://raw.githubusercontent.com/jetkai/proxy-list/main/online-proxies/txt/proxies-socks5.txt) | TXT по протоколу | В README заявлена почасовая проверка | 1801 / 405 |
+| [mmpx12](https://raw.githubusercontent.com/mmpx12/proxy-list/master/socks5.txt) | TXT по протоколу | Не подтверждён | 530 / 279 |
+| [prxchk](https://raw.githubusercontent.com/prxchk/proxy-list/main/socks5.txt) | TXT по протоколу | Не подтверждён | 58 / 10 |
+| [rdavydov](https://raw.githubusercontent.com/rdavydov/proxy-list/main/proxies/socks5.txt) | TXT по протоколу | 30 минут | 554 / 247 |
+
+GitHub указывает MIT для репозиториев jetkai и rdavydov. Для остальных новых источников условия перераспространения записей не подтверждены. В APK включены только URL. Список издателей может содержать агрегаторов с пересекающимися исходными базами.

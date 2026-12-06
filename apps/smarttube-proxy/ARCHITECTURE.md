@@ -1,6 +1,6 @@
 # Архитектура
 
-Компонент работает отдельно от SmartTube, прошивки и системного прокси. Код SmartTube `000488b342c80b2c781759e58b131eda8dd0ef99` сохраняет HTTP-прокси во внутренних настройках и устанавливает свойства HTTP/HTTPS своего процесса. Проверка исходников не подтверждает, что все медиасоединения идут через прокси на H96 Max. [ProxyManager.java](https://github.com/yuliskov/SmartTube/blob/000488b342c80b2c781759e58b131eda8dd0ef99/common/src/main/java/com/liskovsoft/smartyoutubetv2/common/proxy/ProxyManager.java)
+Компонент работает отдельно от SmartTube, прошивки и системного прокси. Встроенная конфигурация опрашивает 16 издателей. Код SmartTube `000488b342c80b2c781759e58b131eda8dd0ef99` сохраняет HTTP-прокси во внутренних настройках и устанавливает свойства HTTP/HTTPS своего процесса. Проверка исходников не подтверждает, что все медиасоединения идут через прокси на H96 Max. [ProxyManager.java](https://github.com/yuliskov/SmartTube/blob/000488b342c80b2c781759e58b131eda8dd0ef99/common/src/main/java/com/liskovsoft/smartyoutubetv2/common/proxy/ProxyManager.java)
 
 ```mermaid
 flowchart LR

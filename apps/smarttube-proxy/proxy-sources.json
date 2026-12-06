@@ -6,5 +6,13 @@
   {"id":"monosans","protocols":["http","socks5"],"format":"txt","urls":["https://raw.githubusercontent.com/monosans/proxy-list/main/proxies/{protocol}.txt"]},
   {"id":"geonode","protocols":["http","socks5"],"format":"geonode","urls":["https://proxylist.geonode.com/api/proxy-list?limit=100&page=1&sort_by=lastChecked&sort_type=desc&protocols={protocol}"]},
   {"id":"dahono","protocols":["http","socks5"],"format":"txt","urls":["https://raw.githubusercontent.com/Dahono-com/free-proxy-list/main/proxies/{protocol}.txt"]},
-  {"id":"fusionproxies","protocols":["http","socks5"],"format":"txt","urls":["https://raw.githubusercontent.com/FusionProxies/free-proxy-list/main/proxies/{protocol}.txt"]}
+  {"id":"fusionproxies","protocols":["http","socks5"],"format":"txt","urls":["https://raw.githubusercontent.com/FusionProxies/free-proxy-list/main/proxies/{protocol}.txt"]},
+  {"id":"thespeedx","protocols":["http","socks5"],"format":"txt","urls":["https://raw.githubusercontent.com/TheSpeedX/PROXY-List/master/{protocol}.txt"]},
+  {"id":"shiftytr","protocols":["http","socks5"],"format":"txt","urls":["https://raw.githubusercontent.com/ShiftyTR/Proxy-List/master/{protocol}.txt"]},
+  {"id":"roosterkid","protocols":["socks5"],"format":"txt","urls":["https://raw.githubusercontent.com/roosterkid/openproxylist/main/SOCKS5_RAW.txt"]},
+  {"id":"sunny9577","protocols":["http","socks5"],"format":"txt","urls":["https://raw.githubusercontent.com/sunny9577/proxy-scraper/master/generated/{protocol}_proxies.txt"]},
+  {"id":"jetkai","protocols":["http","socks5"],"format":"txt","urls":["https://raw.githubusercontent.com/jetkai/proxy-list/main/online-proxies/txt/proxies-{protocol}.txt"]},
+  {"id":"mmpx12","protocols":["http","socks5"],"format":"txt","urls":["https://raw.githubusercontent.com/mmpx12/proxy-list/master/{protocol}.txt"]},
+  {"id":"prxchk","protocols":["http","socks5"],"format":"txt","urls":["https://raw.githubusercontent.com/prxchk/proxy-list/main/{protocol}.txt"]},
+  {"id":"rdavydov","protocols":["http","socks5"],"format":"txt","urls":["https://raw.githubusercontent.com/rdavydov/proxy-list/main/proxies/{protocol}.txt"]}
 ]
