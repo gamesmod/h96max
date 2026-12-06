@@ -257,16 +257,20 @@ class ReleaseChannelEvidenceTests(unittest.TestCase):
         self.assertIn("IPTV verification failed; tagged dev/stable publication is blocked.", workflow)
         self.assertIn("release/qa/iptv-validation.md", workflow)
 
-    def test_nightly_candidates_never_publish_and_tag_runs_require_hardware_gate(self):
+    def test_dev_publication_is_explicit_and_stable_requires_hardware_gate(self):
         workflow = (ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
         self.assertIn("workflow_dispatch:", workflow)
         self.assertIn("schedule:", workflow)
         self.assertIn("- cron: '20 3 * * *'", workflow)
         self.assertIn("- 'candidate/**'", workflow)
-        tag_only = "if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')"
-        self.assertEqual(workflow.count(tag_only), 2)
+        self.assertIn("- 'publish-dev/dev-v*'", workflow)
+        self.assertIn('test "$(git rev-parse FETCH_HEAD)" = "$GITHUB_SHA"', workflow)
+        self.assertIn('if [[ "$CHANNEL" == stable ]]; then', workflow)
+        self.assertIn("--channel stable", workflow)
+        self.assertIn('d["hardware_acceptance"] == "not_verified"', workflow)
+        self.assertIn("--prerelease --latest=false", workflow)
         self.assertIn("Upload signed build candidate (nightly/manual run)", workflow)
-        self.assertIn("github.event_name != 'push' || !startsWith(github.ref, 'refs/tags/')", workflow)
+        self.assertIn("!startsWith(github.ref, 'refs/heads/publish-dev/')", workflow)
         self.assertIn("retention-days: 3", workflow)
         self.assertIn("Preflight required Actions secrets", workflow)
 

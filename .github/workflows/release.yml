@@ -7,6 +7,7 @@ on:
       - 'dev-v*'
     branches:
       - 'candidate/**'
+      - 'publish-dev/dev-v*'
   # Ночные и ручные запуски создают кандидат как Actions artifact,
   # но не создают тег и не публикуют GitHub Release.
   workflow_dispatch:
@@ -19,7 +20,7 @@ permissions:
 
 jobs:
   release:
-    if: ${{ github.event_name != 'push' || !startsWith(github.ref, 'refs/tags/') }}
+    if: ${{ github.event_name != 'push' || (!startsWith(github.ref, 'refs/tags/') && !startsWith(github.ref, 'refs/heads/publish-dev/')) }}
     # Можно задать собственную метку большего GitHub-hosted runner через Actions variable.
     runs-on: ${{ vars.RELEASE_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 360
@@ -287,7 +288,7 @@ jobs:
           retention-days: 3
 
   promote:
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
+    if: github.event_name == 'push' && (startsWith(github.ref, 'refs/tags/') || startsWith(github.ref, 'refs/heads/publish-dev/dev-v'))
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -330,16 +331,45 @@ jobs:
         run: |
           set -euo pipefail
           version="$(sed -n 's/^ro.tvbox.release=//p' build-sd.sh)"
-          if [[ "$GITHUB_REF_NAME" == dev-v* ]]; then tag_version="${GITHUB_REF_NAME#dev-v}"; else tag_version="${GITHUB_REF_NAME#v}"; fi
+          tag="${GITHUB_REF_NAME#publish-dev/}"
+          channel=stable
+          evidence="docs/release-qa/$version.json"
+          if [[ "$tag" == dev-v* ]]; then
+            channel=dev
+            tag_version="${tag#dev-v}"
+            evidence="docs/release-qa/$version-dev.json"
+          else
+            tag_version="${tag#v}"
+          fi
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
           test "$tag_version" = "$version"
-          python3 -c 'import json,re,sys; d=json.load(open(sys.argv[1])); c=d["candidate"]; run=c["actions_run_id"]; sha=c["source_commit"]; assert type(run) is int and run > 0 and isinstance(sha,str) and re.fullmatch(r"[0-9a-f]{40}",sha); print(run,sha)' "docs/release-qa/$version.json" > /tmp/candidate-selection
+          if [[ "$GITHUB_REF" == refs/heads/* ]]; then
+            test "$channel" = dev
+            git fetch --no-tags origin master
+            test "$(git rev-parse FETCH_HEAD)" = "$GITHUB_SHA"
+            if git ls-remote --exit-code --tags origin "refs/tags/$tag"; then
+              echo "Release tag already exists; use the existing tag." >&2
+              exit 1
+            else
+              test "$?" -eq 2
+            fi
+          fi
+          python3 -c 'import json,re,sys; d=json.load(open(sys.argv[1])); c=d["candidate"]; run=c["actions_run_id"]; sha=c["source_commit"]; assert type(run) is int and run > 0 and isinstance(sha,str) and re.fullmatch(r"[0-9a-f]{40}",sha); print(run,sha)' "$evidence" > /tmp/candidate-selection
           read -r run_id source_sha < /tmp/candidate-selection
           git merge-base --is-ancestor "$source_sha" "$GITHUB_SHA"
-          git diff --quiet "$source_sha" "$GITHUB_SHA" -- . ':(exclude)docs/release-qa/**'
+          exclusions=(':(exclude)docs/release-qa/**')
+          # One-time promotion of the exact 0.4.12 OTA built before this policy change.
+          if [[ "$channel" == dev && "$version" == 0.4.12 && "$source_sha" == 256fa62ba9bbfade81aeb131e24d5918f9cfe5c4 && "$run_id" == 47536601586 ]]; then
+            exclusions+=(':(exclude).github/workflows/release.yml' ':(exclude)AGENTS.md' ':(exclude)docs/AGENTS-REFERENCE.md' ':(exclude)docs/release-quality-gate.md' ':(exclude)README.md' ':(exclude)tests/test_release_evidence.py' ':(exclude)tests/test_release_promotion.py')
+          fi
+          git diff --quiet "$source_sha" "$GITHUB_SHA" -- . "${exclusions[@]}"
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run_id" > /tmp/candidate-run.json
           python3 -I tools/check-candidate-run.py --run /tmp/candidate-run.json --source-sha "$source_sha"
           echo "run_id=$run_id" >> "$GITHUB_OUTPUT"
           echo "source_sha=$source_sha" >> "$GITHUB_OUTPUT"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "channel=$channel" >> "$GITHUB_OUTPUT"
+          echo "evidence=$evidence" >> "$GITHUB_OUTPUT"
 
       - name: Download exact candidate artifact
         uses: actions/download-artifact@v4
@@ -350,29 +380,47 @@ jobs:
           path: release
 
       - name: Verify candidate and target-device evidence
+        env:
+          CHANNEL: ${{ steps.candidate.outputs.channel }}
+          EVIDENCE: ${{ steps.candidate.outputs.evidence }}
         run: |
           set -euo pipefail
           version="$(sed -n 's/^ro.tvbox.release=//p' build-sd.sh)"
-          if [[ "$GITHUB_REF_NAME" == dev-v* ]]; then channel=dev; else channel=stable; fi
           (cd release/updates/emmc && sha256sum --check SHA256SUMS)
           (cd release && sha256sum --check "Panadonik-$version-emmc-clean-install.zip.sha256")
           openssl dgst -sha256 -verify <(openssl x509 -in "release/Panadonik-$version-ota-cert.pem" -pubkey -noout) -signature "release/Panadonik-$version-emmc-clean-install.zip.sig" "release/Panadonik-$version-emmc-clean-install.zip"
           python3 -I tools/check-public-release.py --sources tools/iptv-sources.txt --playlist release/qa/iptv-candidate.m3u --min-adult 20
-          cp "docs/release-qa/$version.json" release/qa/device-evidence.json
-          python3 tools/check-release-evidence.py --file "docs/release-qa/$version.json" --version "$version" --channel "$channel" --ota "release/updates/emmc/tvbox-update-$version-emmc.zip"
+          cp "$EVIDENCE" release/qa/device-evidence.json
+          ota="release/updates/emmc/tvbox-update-$version-emmc.zip"
+          if [[ "$CHANNEL" == stable ]]; then
+            python3 tools/check-release-evidence.py --file "$EVIDENCE" --version "$version" --channel stable --ota "$ota"
+          else
+            python3 -c 'import json,re,sys; d=json.load(open(sys.argv[1])); assert d["version"] == sys.argv[2] and d["hardware_acceptance"] == "not_verified"; sha=d["candidate"]["ota_sha256"]; assert re.fullmatch(r"[a-f0-9]{64}", sha); print(sha)' "$EVIDENCE" "$version" > /tmp/expected-ota
+            printf '%s  %s\n' "$(cat /tmp/expected-ota)" "$ota" | sha256sum --strict -c -
+          fi
 
       - name: Publish GitHub Release
-        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.candidate.outputs.tag }}
+          CHANNEL: ${{ steps.candidate.outputs.channel }}
+          EVIDENCE: ${{ steps.candidate.outputs.evidence }}
         run: |
           set -euo pipefail
-          if [[ "$GITHUB_REF_NAME" == dev-v* ]]; then version="${GITHUB_REF_NAME#dev-v}"; channel=dev; else version="${GITHUB_REF_NAME#v}"; channel=stable; fi
+          version="$(sed -n 's/^ro.tvbox.release=//p' build-sd.sh)"
           title="Panadonik $version"
-          release_args=()
-          if [[ "$channel" == dev ]]; then title+=" (dev)"; release_args+=(--prerelease); fi
-          python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print("## Анализ безопасности\n\n" + d["security_analysis"]["summary"])' "docs/release-qa/$version.json" > /tmp/promotion-release-notes.md
-          gh release create "$GITHUB_REF_NAME" \
+          release_args=(--verify-tag)
+          if [[ "$CHANNEL" == dev ]]; then
+            title+=" (dev)"
+            release_args+=(--prerelease --latest=false)
+            if [[ "$GITHUB_REF" == refs/heads/* ]]; then
+              release_args=(--prerelease --latest=false --target "$GITHUB_SHA")
+            fi
+            printf '%s\n' '## Тестовый выпуск' '' 'Аппаратная приёмка этого OTA не подтверждена. Используйте только на тестовой совместимой H96 Max. OTA очищает пользовательские данные. Стабильный канал не обновляется.' > /tmp/promotion-release-notes.md
+          else
+            python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print("## Анализ безопасности\n\n" + d["security_analysis"]["summary"])' "$EVIDENCE" > /tmp/promotion-release-notes.md
+          fi
+          gh release create "$TAG" \
             "release/updates/emmc/tvbox-update-$version-emmc.zip" \
             release/updates/emmc/latest-emmc.txt \
             release/updates/emmc/SHA256SUMS \
@@ -380,7 +428,7 @@ jobs:
             "release/Panadonik-$version-emmc-clean-install.zip.sha256" \
             "release/Panadonik-$version-emmc-clean-install.zip.sig" \
             "release/Panadonik-$version-ota-cert.pem" \
-            "release/obtainium/*.apk" \
+            release/obtainium/*.apk \
             "release/qa/automated-tests.md" \
             "release/qa/test-log-analysis.md" \
             "release/qa/build-log-analysis.md" \
