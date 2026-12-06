@@ -14,7 +14,7 @@ umask 077
 # Используем современный D8 для Java 8 lambda; версия и ключи остаются общими с Panadonik.
 W=$(mktemp -d); trap 'rm -rf "$W"' EXIT
 mkdir -p "$W/classes" "$W/dex" "$W/assets" out
-cp sources.json "$W/assets/sources.json"
+cp proxy-sources.json "$W/assets/sources.json"
 "$BT/aapt" package -f -M AndroidManifest.xml -A "$W/assets" -I "$AJ" "${TVBOX_AAPT_VERSION_ARGS[@]}" -F "$W/res.apk"
 javac --release 8 -encoding UTF-8 -classpath "$AJ" -d "$W/classes" src/org/tvbox/smarttubeproxy/*.java
 jar cf "$W/classes.jar" -C "$W/classes" .

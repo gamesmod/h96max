@@ -7,7 +7,7 @@
 - SourceManager.java — получение списков, зеркала, локальный кеш, дедупликация.
 - ProxyChecker.java — TLS, домены YouTube и реальные байты CDN.
 - ProxyService.java — фоновые проверки, выбор, резерв и failover.
-- MainActivity.java — TV UI; sources.json — расширяемая конфигурация.
+- MainActivity.java — TV UI; proxy-sources.json — конфигурация отдельного APK. Файл sources.json также читает Panadonik Tube, сохранять его формат.
 - proxy_check.py, test_proxy_check.py — кроссплатформенная диагностика и тесты.
 - build.sh — APK с общей версией Panadonik и существующим сертификатом.
 
