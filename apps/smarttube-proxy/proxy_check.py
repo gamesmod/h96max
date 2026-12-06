@@ -19,7 +19,7 @@ import urllib.request
 from html.parser import HTMLParser
 
 ROOT = Path(__file__).resolve().parent
-PROTOCOLS = ("http", "https", "socks4", "socks5")
+PROTOCOLS = ("http", "socks5")
 MAX_SOURCE = 2 * 1024 * 1024
 MEDIA_BYTES = 256 * 1024
 OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
@@ -150,18 +150,96 @@ def request(proxy, url, media=False, connect_timeout=5, timeout=15):
             "--max-time", str(timeout), "--max-filesize", str(MEDIA_BYTES if media else 524288),
             "--range", "0-" + str(MEDIA_BYTES-1 if media else 65535),
             "--output", os.devnull, "--write-out", "%{http_code} %{size_download} %{time_starttransfer} %{speed_download} %{content_type}"]
+    with tempfile.TemporaryDirectory() as work:
+        body_path, headers_path = Path(work) / "body", Path(work) / "headers"
+        if media:
+            args.extend(["--dump-header", str(headers_path), "--output", str(body_path)])
+        try:
+            result = subprocess.run(args, input='url = "' + url + '"\n', text=True,
+                                    stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                    timeout=timeout+3, check=False)
+            fields = result.stdout.split(maxsplit=4)
+            if len(fields) < 4:
+                return result.returncode, 0, 0, 0.0, 0.0, "", False
+            verified = False
+            if media and result.returncode == 0:
+                with headers_path.open("rb") as stream:
+                    headers = stream.read(32769)
+                with body_path.open("rb") as stream:
+                    body = stream.read(MEDIA_BYTES + 1)
+                verified = media_payload(headers, body)
+            return (result.returncode, int(fields[0]), int(float(fields[1])),
+                    float(fields[2])*1000, float(fields[3])*8/1000000,
+                    fields[4] if len(fields)>4 else "", verified)
+        except (OSError, ValueError, subprocess.TimeoutExpired):
+            return -1, 0, 0, 0.0, 0.0, "", False
+
+
+def media_payload(headers, body):
+    if len(headers) > 32768 or len(body) != MEDIA_BYTES:
+        return False
+    response = headers.replace(b"\r\n", b"\n").strip().split(b"\n\n")[-1]
+    ranges = re.findall(rb"^content-range: *bytes 0-(\d+)/(\d+) *$", response, re.I | re.M)
+    if len(ranges) != 1:
+        return False
+    end, size = map(int, ranges[0])
+    if end != MEDIA_BYTES - 1 or size <= end:
+        return False
+    if body.startswith(b"\x1a\x45\xdf\xa3"):
+        return b"webm" in body[4:256] and b"\x1f\x43\xb6\x75" in body[8:-12]
+    offset = int.from_bytes(body[:4], "big")
+    if body[4:8] != b"ftyp" or not 16 <= offset <= 4096:
+        return False
+    while offset <= len(body) - 8:
+        length = int.from_bytes(body[offset:offset+4], "big")
+        if body[offset+4:offset+8] == b"mdat":
+            return length >= 16 and len(body) >= offset+16 and any(body[offset+8:offset+72])
+        if not 8 <= length <= len(body) - offset:
+            return False
+        offset += length
+    return False
+
+
+def extract_watch_url(html):
+    assignment = re.search(rb"\bytInitialPlayerResponse\s*=\s*", html)
+    if not assignment:
+        return None
     try:
-        result = subprocess.run(args, input='url = "' + url + '"\n', text=True,
-                                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                                timeout=timeout+3, check=False)
-        fields = result.stdout.split(maxsplit=4)
-        if len(fields) < 4:
-            return result.returncode, 0, 0, 0.0, 0.0, ""
-        return (result.returncode, int(fields[0]), int(float(fields[1])),
-                float(fields[2])*1000, float(fields[3])*8/1000000,
-                fields[4] if len(fields)>4 else "")
-    except (OSError, ValueError, subprocess.TimeoutExpired):
-        return -1, 0, 0, 0.0, 0.0, ""
+        player, _ = json.JSONDecoder().raw_decode(html[assignment.end():].decode("utf-8", "replace"))
+        streaming = player.get("streamingData", {})
+        for group in ("formats", "adaptiveFormats"):
+            for entry in streaming.get(group, []):
+                url = entry.get("url", "")
+                if entry.get("mimeType", "").startswith("video/") and media_valid(url):
+                    return url
+    except (AttributeError, TypeError, ValueError):
+        return None
+    return None
+
+
+def resolve_watch(proxy, connect_timeout, timeout):
+    for video in ("aqz-KE-bpKQ", "4xDzrJKXOOY"):
+        with tempfile.TemporaryDirectory() as work:
+            page = Path(work) / "watch"
+            command = ["curl", "-q", "--silent", "--fail", "--proto", "=https",
+                       "--proxy", proxy_url(proxy), "--noproxy", "",
+                       "--connect-timeout", str(connect_timeout), "--max-time", str(timeout),
+                       "--max-filesize", str(MAX_SOURCE), "--output", str(page),
+                       "--header", "Cache-Control: no-cache", "--header", "Accept-Encoding: identity",
+                       "https://www.youtube.com/watch?v=" + video]
+            try:
+                result = subprocess.run(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                        timeout=timeout+3, check=False)
+                if result.returncode:
+                    continue
+                with page.open("rb") as stream:
+                    html = stream.read(MAX_SOURCE + 1)
+                if len(html) <= MAX_SOURCE and (url := extract_watch_url(html)):
+                    return url
+            except (OSError, ValueError, subprocess.TimeoutExpired):
+                continue
+    return None
+
 
 def classify_error(code, http, stage):
     if code in (51, 60, 77, 83, 90, 91):
@@ -173,8 +251,8 @@ def classify_error(code, http, stage):
     return "CDN_BLOCKED" if stage == "media" else "YOUTUBE_BLOCKED"
 
 def classify_media(result, minimum):
-    code, http, size, latency, mbps, mime = result
-    if code or http != 206 or size < 65536 or not mime.lower().startswith(("video/", "audio/")):
+    code, http, size, latency, mbps, mime, verified = result
+    if code or http != 206 or size != MEDIA_BYTES or not verified or not mime.lower().startswith("video/"):
         return classify_error(code, http, "media")
     return "WORKING" if mbps >= minimum else "SLOW"
 
@@ -184,20 +262,25 @@ def check(proxy, media_url, minimum, connect_timeout, timeout):
         ("https://youtubei.googleapis.com/", (200, 400, 403, 404, 405)),
         ("https://i.ytimg.com/", (200, 301, 302, 403, 404))]
     for url, allowed in endpoints:
-        code, http, _, _, _, _ = request(proxy, url, connect_timeout=connect_timeout, timeout=timeout)
+        code, http, _, _, _, _, _ = request(proxy, url, connect_timeout=connect_timeout, timeout=timeout)
         # 63: намеренно остановленная большая загрузка; TLS/HTTP уже проверены.
         if code not in (0, 63) or http not in allowed:
             return {"status": classify_error(code, http, "api")}
     if not media_url:
-        return {"status":"UNKNOWN", "reason":"media_url_required"}
+        media_url = resolve_watch(proxy, connect_timeout, timeout)
+    if not media_url:
+        return {"status": "UNKNOWN", "reason": "media_resolver_unverified"}
     result = request(proxy, media_url, True, connect_timeout, timeout)
     status = classify_media(result, minimum)
     successes = int(status == "WORKING")
     if successes:
         again = request(proxy, media_url, True, connect_timeout, timeout)
-        successes += int(classify_media(again, minimum) == "WORKING")
+        status = classify_media(again, minimum)
+        successes += int(status == "WORKING")
         if successes == 2:
             status = "STABLE"
+    if status == "CDN_BLOCKED":
+        return {"status": "UNKNOWN", "reason": "media_response_unverified"}
     return {"status": status, "mediaBytes": result[2], "latencyMs": round(result[3]),
             "mbps": round(result[4],2), "successfulMediaChecks":successes}
 

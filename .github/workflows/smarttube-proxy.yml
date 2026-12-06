@@ -36,8 +36,7 @@ jobs:
           command -v sdkmanager
           test -f "$ANDROID_HOME/platforms/android-32/android.jar"
           test -x "$ANDROID_HOME/build-tools/35.0.0/d8"
-          mkdir -p /tmp/proxy-classes
-          javac --release 8 -encoding UTF-8 -classpath "$ANDROID_HOME/platforms/android-32/android.jar" -d /tmp/proxy-classes apps/smarttube-proxy/src/org/tvbox/smarttubeproxy/*.java
+          bash apps/smarttube-proxy/test-java.sh
   signed-apk:
     needs: test
     if: ${{ github.ref == 'refs/heads/master' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}
