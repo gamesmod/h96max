@@ -25,11 +25,27 @@ class ProxyTests(unittest.TestCase):
         self.assertTrue(p.media_valid("https://r1.googlevideo.com/videoplayback?x=1"))
         self.assertFalse(p.media_valid("https://googlevideo.com/"))
         self.assertFalse(p.media_valid("https://r1.googlevideo.com.evil.test/videoplayback?x=1"))
+    def test_watch_response(self):
+        watch = (b'<script>ytInitialPlayerResponse = {"streamingData":{"adaptiveFormats":['
+                 b'{"url":"https://r1.googlevideo.com/videoplayback?x=1","mimeType":"video/mp4"}]}};</script>')
+        self.assertEqual(p.extract_watch_url(watch), "https://r1.googlevideo.com/videoplayback?x=1")
+        self.assertIsNone(p.extract_watch_url(watch.replace(b"googlevideo.com", b"example.org")))
+        self.assertIsNone(p.extract_watch_url(watch.replace(b'"url"', b'"signatureCipher"')))
+
+    def test_media_payload(self):
+        headers = b"HTTP/1.1 206 Partial Content\r\nContent-Range: bytes 0-262143/999999\r\n\r\n"
+        media = (b"\x00\x00\x00\x10ftypmp42\x00\x00\x00\x00"
+                 b"\x00\x00\x00\x10mdat12345678").ljust(p.MEDIA_BYTES, b"\x00")
+        self.assertTrue(p.media_payload(headers, media))
+        self.assertFalse(p.media_payload(headers.replace(b"262143", b"262142"), media))
+        self.assertFalse(p.media_payload(headers, media[:-1]))
+        self.assertFalse(p.media_payload(headers, b"x" * p.MEDIA_BYTES))
+
     def test_media_status(self):
-        self.assertEqual(p.classify_media((0,206,65536,100,12,"video/mp4"),10),"WORKING")
-        self.assertEqual(p.classify_media((0,206,65536,100,2,"video/mp4"),10),"SLOW")
-        self.assertEqual(p.classify_media((0,200,65536,100,12,"text/html"),10),"CDN_BLOCKED")
-        self.assertEqual(p.classify_media((60,0,0,0,0,""),10),"TLS_ERROR")
+        self.assertEqual(p.classify_media((0,206,p.MEDIA_BYTES,100,12,"video/mp4",True),10),"WORKING")
+        self.assertEqual(p.classify_media((0,206,p.MEDIA_BYTES,100,2,"video/mp4",True),10),"SLOW")
+        self.assertEqual(p.classify_media((0,200,p.MEDIA_BYTES,100,12,"text/html",False),10),"CDN_BLOCKED")
+        self.assertEqual(p.classify_media((60,0,0,0,0,"",False),10),"TLS_ERROR")
 
 if __name__ == "__main__":
     unittest.main()

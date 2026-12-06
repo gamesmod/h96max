@@ -8,7 +8,7 @@ import java.util.concurrent.atomic.AtomicReference;
 
 /** CONNECT only; TLS is end-to-end. New tunnels use new upstream; existing tunnels are not migrated. */
 public final class Gateway implements Closeable {
-    public static final int PORT = 18765;
+    public static final int PORT = 18080;
     public static final class Upstream {
         public final String protocol, ip;
         public final int port;
@@ -38,6 +38,22 @@ public final class Gateway implements Closeable {
             if(host.equals(domain)||host.endsWith("."+domain))return true;
         return false;
     }
+    private static final ScheduledThreadPoolExecutor DEADLINES = new ScheduledThreadPoolExecutor(1, r -> {
+        Thread thread = new Thread(r, "proxy-gateway-deadlines");
+        thread.setDaemon(true);
+        return thread;
+    });
+
+    static {
+        DEADLINES.setRemoveOnCancelPolicy(true);
+    }
+
+    private static ScheduledFuture<?> closeAfter(Socket socket, int millis) {
+        return DEADLINES.schedule(() -> {
+            try { socket.close(); } catch (IOException ignored) { }
+        }, millis, TimeUnit.MILLISECONDS);
+    }
+
     static String line(InputStream in) throws IOException {
         ByteArrayOutputStream out=new ByteArrayOutputStream();
         for(int i=0;i<4096;i++){
@@ -57,13 +73,18 @@ public final class Gateway implements Closeable {
     static int byteOf(InputStream in) throws IOException {int b=in.read();if(b<0)throw new EOFException();return b;}
     static void skip(InputStream in,int n)throws IOException{for(int i=0;i<n;i++)byteOf(in);}
     public static Socket connect(Upstream upstream,String host,int timeout)throws IOException{
+        return connect(upstream.protocol, new InetSocketAddress(upstream.ip, upstream.port), host, timeout);
+    }
+
+    static Socket connect(String protocol, InetSocketAddress endpoint, String host, int timeout) throws IOException {
         if(!permitted(host))throw new IOException("destination denied");
         Socket socket=new Socket(Proxy.NO_PROXY);
+        ScheduledFuture<?> deadline = closeAfter(socket, timeout);
         try{
-            socket.connect(new InetSocketAddress(upstream.ip,upstream.port),timeout);
+            socket.connect(endpoint,timeout);
             socket.setSoTimeout(timeout);
             InputStream in=socket.getInputStream();OutputStream out=socket.getOutputStream();
-            if(upstream.protocol.equals("http")){
+            if(protocol.equals("http")){
                 write(out,"CONNECT "+host+":443 HTTP/1.1\r\nHost: "+host+":443\r\n\r\n");
                 if(!line(in).matches("HTTP/1\\.[01] 200(?: .*)?"))throw new IOException("CONNECT rejected");
                 headers(in);
@@ -79,14 +100,30 @@ public final class Gateway implements Closeable {
             }
             return socket;
         }catch(IOException|RuntimeException e){try{socket.close();}catch(IOException ignored){}throw e;}
+        finally { deadline.cancel(false); }
     }
-    private final AtomicReference<Upstream> active=new AtomicReference<>();
+    private final AtomicReference<java.util.List<Upstream>> routes =
+        new AtomicReference<>(java.util.Collections.emptyList());
     private final ExecutorService workers=Executors.newFixedThreadPool(12);
     private final ExecutorService returns=Executors.newFixedThreadPool(12);
     private final Semaphore slots=new Semaphore(12);
     private final java.util.Set<Socket> sockets=java.util.Collections.newSetFromMap(new ConcurrentHashMap<Socket,Boolean>());
     private ServerSocket server;
-    public void select(Upstream upstream){active.set(upstream);}
+    private volatile int connectTimeout = 5000;
+
+    void configureTimeout(int millis) {
+        connectTimeout = millis;
+    }
+
+    public void select(Upstream upstream, java.util.List<Upstream> reserves) {
+        java.util.List<Upstream> next = new java.util.ArrayList<>();
+        if (upstream != null) {
+            next.add(upstream);
+            for (Upstream reserve : reserves)
+                if (!reserve.toString().equals(upstream.toString())) next.add(reserve);
+        }
+        routes.set(next);
+    }
     public void start()throws IOException{
         server=new ServerSocket();server.bind(new InetSocketAddress("127.0.0.1",PORT),12);
         Thread accept=new Thread(()->{
@@ -102,21 +139,34 @@ public final class Gateway implements Closeable {
         },"proxy-accept");accept.setDaemon(true);accept.start();
     }
     private void handle(Socket client){
+        ScheduledFuture<?> headerDeadline = closeAfter(client, 15000);
         try(Socket c=client){
             c.setSoTimeout(15000);
             String[] request=line(c.getInputStream()).split(" ");
             headers(c.getInputStream());
-            if(request.length!=3||!request[0].equals("CONNECT")||!request[1].endsWith(":443")){
+            headerDeadline.cancel(false);
+            if(request.length!=3||!request[0].equals("CONNECT")||!request[1].endsWith(":443")||!request[2].matches("HTTP/1\\.[01]")){
                 write(c.getOutputStream(),"HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n");return;
             }
             String host=request[1].substring(0,request[1].length()-4).toLowerCase(java.util.Locale.ROOT);
-            Upstream selected=active.get();
-            if(!permitted(host)||selected==null){
+            java.util.List<Upstream> candidates = routes.get();
+            if(!permitted(host)||candidates.isEmpty()){
                 write(c.getOutputStream(),"HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\n\r\n");return;
             }
-            Socket remote;
-            try{remote=connect(selected,host,5000);}
-            catch(IOException e){write(c.getOutputStream(),"HTTP/1.1 502 Bad Gateway\r\nConnection: close\r\n\r\n");return;}
+            Socket remote = null;
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(15);
+            for (Upstream candidate : candidates) {
+                long remaining = TimeUnit.NANOSECONDS.toMillis(deadline - System.nanoTime());
+                if (remaining <= 0) break;
+                try {
+                    remote = connect(candidate, host, (int) Math.min(connectTimeout, remaining));
+                    break;
+                } catch (IOException ignored) { }
+            }
+            if (remote == null) {
+                write(c.getOutputStream(),"HTTP/1.1 502 Bad Gateway\r\nConnection: close\r\n\r\n");
+                return;
+            }
             sockets.add(remote);
             try(Socket r=remote){
                 c.setSoTimeout(120000);r.setSoTimeout(120000);
@@ -126,6 +176,7 @@ public final class Gateway implements Closeable {
                 try{f.get(2,TimeUnit.SECONDS);}catch(Exception e){f.cancel(true);}
             }finally{sockets.remove(remote);}
         }catch(IOException|RuntimeException ignored){}
+        finally { headerDeadline.cancel(false); }
     }
     private static void copy(Socket from,Socket to){
         try{

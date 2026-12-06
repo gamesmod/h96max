@@ -1,20 +1,20 @@
-# Источники прокси
+# Источники публичных прокси
 
-Фактическая конфигурация находится в `sources.json`. Каждый источник имеет собственный формат, protocol allowlist, флаг `enabled`, зеркала и заявленный период. Зеркало не считается независимым источником. Размер ответа ограничен 2 MiB, число принятых кандидатов — 128 на источник/протокол; разрешён только HTTPS. Адреса нормализуются и дедуплицируются, private/reserved/loopback/multicast отвергаются.
+Прямые адреса и зеркала заданы в [sources.json](sources.json). Для списков по протоколам подставляются `http` и `socks5`.
 
-| ID | Тип | Формат | Обновление | Лицензия/ограничения | Оценка |
-|---|---|---|---|---|---|
-| `proxyscrape_csv` | GitHub raw + CDN mirror | CSV | repo около 5 минут | MIT; соблюдать GitHub/jsDelivr limits | Основной структурированный источник, но локальная проверка обязательна |
-| `geonode_json` | публичный API | Geonode JSON | каталог без uptime SLA | provider terms; разумный rate limit | Независимый API, метаданные нельзя считать доказательством доступности |
-| `proxmint_json` | GitHub raw | JSON | около 30 минут | CC BY 4.0, обязательна атрибуция | Предварительно проверенный агрегатор; происхождение может пересекаться |
-| `maximilianfeix_csv` | GitHub raw | CSV | около часа | MIT | Публикует latency/uptime, но значения перепроверяются локально |
-| `vakhov_txt` | GitHub raw + Pages mirror | TXT | заявлено ежедневно | MIT | Простые отдельные списки четырёх протоколов |
-| `free_proxy_list_html` | HTML-страница | HTML-таблица | заявлено часто | отдельная лицензия на данные не указана; provider terms | Использовать только пока публичный доступ и условия разрешают; при запрете отключить адаптер |
+| Издатель и прямой адрес | Формат | Интервал по документации издателя | HTTP / SOCKS5 |
+|---|---|---|---:|
+| [Proxifly](https://raw.githubusercontent.com/proxifly/free-proxy-list/main/proxies/all/data.txt) | Смешанный TXT с префиксами схем | 5 минут | 5285 / 6051 |
+| [ProxyScrape](https://api.proxyscrape.com/v2/?request=getproxies&protocol=socks5&timeout=5000&country=all&ssl=all&anonymity=all) | TXT по протоколу | Не подтверждён для API v2 | 442 / 224 |
+| [vakhov](https://raw.githubusercontent.com/vakhov/fresh-proxy-list/master/socks5.txt) | TXT по протоколу | 5–20 минут | 524 / 21 |
+| [Proxmint](https://raw.githubusercontent.com/proxmint/free-proxy-list/main/proxies/socks5.txt) | TXT по протоколу | 30 минут | 430 / 181 |
+| [monosans](https://raw.githubusercontent.com/monosans/proxy-list/main/proxies/socks5.txt) | TXT по протоколу | 1 час | 1652 / 100 |
+| [Geonode](https://proxylist.geonode.com/api/proxy-list?limit=100&page=1&sort_by=lastChecked&sort_type=desc&protocols=socks5) | JSON `data[]`, `ip`, `port`, `protocols` | Не подтверждён | Нет пригодного ответа |
+| [Dahono](https://raw.githubusercontent.com/Dahono-com/free-proxy-list/main/proxies/socks5.txt) | TXT по протоколу | 3 часа | 2360 / 371 |
+| [FusionProxies](https://raw.githubusercontent.com/FusionProxies/free-proxy-list/main/proxies/socks5.txt) | TXT по протоколу | 30 минут | 3844 / 791 |
 
-Проверка 2026-11-27 подтвердила HTTP 200 и синтаксически разбираемые ответы ProxyScrape CSV, Geonode JSON, Free Proxy List HTML, Proxmint JSON и Maximilianfeix CSV. Старый URL Vakhov `all.txt` возвращал 404; конфигурация использует существующие protocol-файлы. Это проверка источников, а не работоспособности опубликованных прокси и не тест из РФ.
+6 декабря 2026 года, около 18:16–18:26 UTC, хост разработки вне подтверждённой российской сети. CLI получил списки от семи издателей без регистрации и ключа, всего 15 116 уникальных комбинаций после дедупликации в одном из прогонов. Все восемь случайно выбранных кандидатов в отдельной сетевой пробе получили `UNREACHABLE`. Счётчики списка отражают принятые адреса. Работа прокси, происхождение исходных записей и доступность из РФ остаются предметом отдельной проверки. Например, FusionProxies документирует объединение пяти публичных списков. Зеркало или второй протокол не создают нового издателя.
 
-HTTP/HTTPS в списке означает кандидата на CONNECT, а не гарантию CONNECT. SOCKS4 используется как SOCKS4a, SOCKS5 — с удалённым DNS. Записи с credentials из публичных источников не принимаются. `manual-proxies.txt`, `proxy-allowlist.txt` и `proxy-denylist.txt` являются private app data и не публикуются.
+Метаданные GitHub на дату прогона указывали GPL-3.0 для Proxifly, CC-BY-4.0 для Proxmint и MIT для репозиториев vakhov, monosans, Dahono, FusionProxies и ProxyScrape. Лицензия репозитория ProxyScrape не описывает условия API v2. Условия HTTP API ProxyScrape и Geonode для перераспространения данных не подтверждены. APK содержит конфигурацию URL, без копий списков.
 
-Публичные прокси могут журналировать домены, менять ответы незашифрованного HTTP, блокировать или ограничивать YouTube и быть honeypot. TLS trust store и hostname verification не отключаются. Кандидат исключается при TLS/hostname ошибке, неверном CONNECT/SOCKS handshake, таймауте, неожиданном HTTP/Content-Type/Range либо повторной деградации. Ни один источник не даёт основания использовать proxy для Google login, платежей или иных чувствительных действий.
-
-Proxy data from [Proxmint's Free Proxy List](https://proxmint.com/free-proxies) ([source](https://github.com/proxmint/free-proxy-list)), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+У приложения отдельный интервал опроса 15 минут. Импорт принимает массив объектов с уникальным `id`, форматом `txt` или `geonode`, HTTPS-массивом `urls` и необязательными `enabled` и `protocols`. Применяйте только доверенные конфигурации.
