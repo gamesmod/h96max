@@ -190,6 +190,26 @@ esac
         self.assertNotEqual(self.run_script('acknowledge').returncode, 0)
         self.assertTrue(self.cache.exists())
 
+    def test_next_update_snapshots_current_settings_after_restore(self):
+        self.prepare()
+        self.fresh_data()
+        wifi = self.wifi.read_text().replace('fixture-password', 'updated-password')
+        self.wifi.write_text(wifi)
+        next_sha = 'b' * 64
+        result = self.run_script('prepare', '0.4.7', next_sha)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual((self.cache / 'target-version').read_text().strip(), '0.4.7')
+        self.assertEqual((self.cache / 'package-sha256').read_text().strip(), next_sha)
+        self.assertEqual((self.cache / 'wifi.xml').read_text(), wifi)
+        self.assertEqual((self.cache / 'trusted-host').read_bytes(), self.peer.read_bytes())
+
+    def test_failed_next_snapshot_preserves_restored_handoff(self):
+        self.prepare()
+        self.fresh_data()
+        self.wifi.write_text('<WifiConfigStoreData><Network><EncryptedData/></Network></WifiConfigStoreData>')
+        self.assertNotEqual(self.run_script('prepare', '0.4.7', 'b' * 64).returncode, 0)
+        self.assertEqual((self.cache / 'package-sha256').read_text().strip(), self.sha)
+
     def test_wrong_version_leaves_backup_and_userdata_untouched(self):
         self.prepare()
         self.wifi.unlink()

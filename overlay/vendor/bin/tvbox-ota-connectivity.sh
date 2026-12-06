@@ -53,16 +53,29 @@ validate_backup() {
     fi
 }
 
+handoff_restored() {
+    [ "$(getprop ro.tvbox.release)" = "$(cat "$BACKUP/target-version")" ] &&
+        private_dir "$STATE" && private_file "$STATE/data-restored" &&
+        cmp -s "$STATE/data-restored" "$BACKUP/package-sha256"
+}
+
 case "${1:-}" in
 prepare)
     [ "$#" -ge 3 ] && [ "$#" -le 4 ] || fail
     VERSION=$2; SHA=$3
     printf '%s\n' "$VERSION" | grep -qE '^[A-Za-z0-9._-]{1,64}$' || fail
     printf '%s\n' "$SHA" | grep -qE '^[0-9a-f]{64}$' || fail
-    if [ -e "$BACKUP" ]; then
-        validate_backup && [ "$(cat "$BACKUP/target-version")" = "$VERSION" ] && [ "$(cat "$BACKUP/package-sha256")" = "$SHA" ] || fail
-        echo 'OTA connectivity: matching private handoff already prepared'
-        exit 0
+    REPLACE=0
+    if [ -e "$BACKUP" ] || [ -L "$BACKUP" ]; then
+        validate_backup || fail
+        if handoff_restored; then
+            REPLACE=1
+        elif [ "$(cat "$BACKUP/target-version")" = "$VERSION" ] && [ "$(cat "$BACKUP/package-sha256")" = "$SHA" ]; then
+            echo 'OTA connectivity: matching private handoff already prepared'
+            exit 0
+        else
+            fail
+        fi
     fi
     HAS_WIFI=0
     if [ -s "$WIFI" ]; then
@@ -104,7 +117,14 @@ prepare)
      if [ -f trusted-host ]; then sha256sum trusted-host tcp-port >> SHA256SUMS; fi)
     : > "$TMP/ready"; chmod 600 "$TMP/ready" "$TMP/SHA256SUMS"
     chown -R 0:0 "$TMP"; chmod 700 "$TMP"
-    mv "$TMP" "$BACKUP"; TMP=''
+    (BACKUP=$TMP; validate_backup) || fail
+    # Only a completed handoff may be discarded, after validating the new copy.
+    # If interrupted before publishing it, live userdata still holds the settings.
+    if [ "$REPLACE" = 1 ]; then
+        validate_backup && handoff_restored || fail
+        rm -rf -- "$BACKUP"
+    fi
+    mv -T "$TMP" "$BACKUP"; TMP=''
     sync
     validate_backup || fail
     echo 'OTA connectivity: private handoff prepared; no update requested'
@@ -199,8 +219,7 @@ network)
     ;;
 acknowledge)
     validate_backup || fail
-    [ "$(getprop ro.tvbox.release)" = "$(cat "$BACKUP/target-version")" ] || fail
-    [ -s "$STATE/data-restored" ] && cmp -s "$STATE/data-restored" "$BACKUP/package-sha256" || fail
+    handoff_restored || fail
     rm -rf -- "$BACKUP"
     echo 'OTA connectivity: private cache handoff removed after acknowledgement'
     ;;
