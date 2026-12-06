@@ -20,7 +20,7 @@ jobs:
         working-directory: apps/smarttube-proxy
         run: |
           python3 -m unittest -v
-          python3 -m json.tool sources.json >/dev/null
+          python3 -m json.tool proxy-sources.json >/dev/null
           bash -n build.sh adb-diagnose.sh
       - uses: actions/setup-java@v4
         with:

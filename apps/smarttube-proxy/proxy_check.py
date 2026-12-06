@@ -286,7 +286,7 @@ def check(proxy, media_url, minimum, connect_timeout, timeout):
 
 def main():
     parser = argparse.ArgumentParser(description="Проверка источников и YouTube без Google credentials")
-    parser.add_argument("--sources", type=Path, default=ROOT/"sources.json")
+    parser.add_argument("--sources", type=Path, default=ROOT/"proxy-sources.json")
     parser.add_argument("--cache", type=Path, default=Path.home()/".cache"/"panadonik-proxy")
     parser.add_argument("--media-url-file", type=Path, help="Файл с действительной HTTPS медиассылкой без cookies")
     parser.add_argument("--limit", type=int, default=64)

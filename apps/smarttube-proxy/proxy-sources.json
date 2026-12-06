@@ -1,0 +1,10 @@
+[
+  {"id":"proxifly","protocols":["http","socks5"],"format":"txt","urls":["https://raw.githubusercontent.com/proxifly/free-proxy-list/main/proxies/all/data.txt","https://cdn.jsdelivr.net/gh/proxifly/free-proxy-list@main/proxies/all/data.txt"]},
+  {"id":"proxyscrape","protocols":["http","socks5"],"format":"txt","urls":["https://api.proxyscrape.com/v2/?request=getproxies&protocol={protocol}&timeout=5000&country=all&ssl=all&anonymity=all"]},
+  {"id":"vakhov","protocols":["http","socks5"],"format":"txt","urls":["https://raw.githubusercontent.com/vakhov/fresh-proxy-list/master/{protocol}.txt","https://vakhov.github.io/fresh-proxy-list/{protocol}.txt"]},
+  {"id":"proxmint","protocols":["http","socks5"],"format":"txt","urls":["https://raw.githubusercontent.com/proxmint/free-proxy-list/main/proxies/{protocol}.txt"]},
+  {"id":"monosans","protocols":["http","socks5"],"format":"txt","urls":["https://raw.githubusercontent.com/monosans/proxy-list/main/proxies/{protocol}.txt"]},
+  {"id":"geonode","protocols":["http","socks5"],"format":"geonode","urls":["https://proxylist.geonode.com/api/proxy-list?limit=100&page=1&sort_by=lastChecked&sort_type=desc&protocols={protocol}"]},
+  {"id":"dahono","protocols":["http","socks5"],"format":"txt","urls":["https://raw.githubusercontent.com/Dahono-com/free-proxy-list/main/proxies/{protocol}.txt"]},
+  {"id":"fusionproxies","protocols":["http","socks5"],"format":"txt","urls":["https://raw.githubusercontent.com/FusionProxies/free-proxy-list/main/proxies/{protocol}.txt"]}
+]
