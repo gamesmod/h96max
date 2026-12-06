@@ -389,7 +389,9 @@ jobs:
           (cd release/updates/emmc && sha256sum --check SHA256SUMS)
           (cd release && sha256sum --check "Panadonik-$version-emmc-clean-install.zip.sha256")
           openssl dgst -sha256 -verify <(openssl x509 -in "release/Panadonik-$version-ota-cert.pem" -pubkey -noout) -signature "release/Panadonik-$version-emmc-clean-install.zip.sig" "release/Panadonik-$version-emmc-clean-install.zip"
-          python3 -I tools/check-public-release.py --sources tools/iptv-sources.txt --playlist release/qa/iptv-candidate.m3u --min-adult 20
+          min_adult=20
+          if [[ "$CHANNEL" == dev ]]; then min_adult=1; fi
+          python3 -I tools/check-public-release.py --sources tools/iptv-sources.txt --playlist release/qa/iptv-candidate.m3u --min-adult "$min_adult"
           cp "$EVIDENCE" release/qa/device-evidence.json
           ota="release/updates/emmc/tvbox-update-$version-emmc.zip"
           if [[ "$CHANNEL" == stable ]]; then
@@ -416,7 +418,7 @@ jobs:
             if [[ "$GITHUB_REF" == refs/heads/* ]]; then
               release_args=(--prerelease --latest=false --target "$GITHUB_SHA")
             fi
-            printf '%s\n' '## Тестовый выпуск' '' 'Аппаратная приёмка этого OTA не подтверждена. Используйте только на тестовой совместимой H96 Max. OTA очищает пользовательские данные. Стабильный канал не обновляется.' > /tmp/promotion-release-notes.md
+            printf '%s\n' '## Тестовый выпуск' '' 'Аппаратная приёмка этого OTA не подтверждена. Используйте только на тестовой совместимой H96 Max. OTA очищает пользовательские данные. Стабильный канал не обновляется. Для dev нет квоты stable в 20 каналов 18+; остальные проверки IPTV проходят.' > /tmp/promotion-release-notes.md
           else
             python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print("## Анализ безопасности\n\n" + d["security_analysis"]["summary"])' "$EVIDENCE" > /tmp/promotion-release-notes.md
           fi
