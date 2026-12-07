@@ -24,6 +24,7 @@ public final class AutoProxy {
     private static final ProxyPool pool = new ProxyPool();
     private static final Gateway gateway = new Gateway(true);
     private static final ScheduledExecutorService clock = Executors.newSingleThreadScheduledExecutor();
+    private static final ExecutorService discovery = Executors.newSingleThreadExecutor();
     private static final ExecutorService workers = Executors.newFixedThreadPool(PARALLEL);
     private static final AtomicBoolean scanQueued = new AtomicBoolean();
     private static volatile Proxy local;
@@ -40,7 +41,8 @@ public final class AutoProxy {
     private static String sample;
     private static double speed;
     private static long measuredAt;
-    private static List<Gateway.Upstream> pending = Collections.emptyList();
+    private static final List<Gateway.Upstream> pending = new ArrayList<>();
+    private static boolean discovering;
     private static int cursor;
 
     private static long now() { return SystemClock.elapsedRealtime(); }
@@ -179,17 +181,13 @@ public final class AutoProxy {
             }
             media = sample;
             reload = refreshRequested || refreshed == 0 || time - refreshed > 300_000;
-            refreshRequested = false;
+            if (reload && !discovering) refreshRequested = false;
             restart = restartScan;
             restartScan = false;
         }
         try {
-            if (reload) {
-                pending = new ArrayList<>(SourceManager.collect(context).proxies);
-                Collections.shuffle(pending);
-                refreshed = now();
-            }
-            if (restart || reload) cursor = 0;
+            if (reload && !discovering) discoverSources();
+            if (restart) cursor = 0;
             if (cursor >= pending.size() || pool.size(now()) >= 2) return;
             int end = Math.min(cursor + PARALLEL, pending.size());
             checkBatch(pending.subList(cursor, end), media);
@@ -199,6 +197,31 @@ public final class AutoProxy {
         } catch (Exception e) {
             Log.w(TAG, "Media route scan failed");
         }
+    }
+
+    // Pending routes and the discovery lifecycle are owned by the scan executor.
+    private static void discoverSources() {
+        discovering = true;
+        pending.clear();
+        cursor = 0;
+        discovery.execute(() -> {
+            try {
+                SourceManager.collect(context, routes -> clock.execute(() -> {
+                    Collections.shuffle(routes);
+                    pending.addAll(routes);
+                    requestScan();
+                }));
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            } catch (Exception e) {
+                Log.w(TAG, "Proxy source discovery failed");
+            } finally {
+                clock.execute(() -> {
+                    refreshed = now();
+                    discovering = false;
+                });
+            }
+        });
     }
 
     private static void checkBatch(List<Gateway.Upstream> routes, String media) throws InterruptedException {
