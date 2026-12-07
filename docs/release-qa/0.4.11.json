@@ -98,6 +98,20 @@
     "iptv": "Два канала выводили кадры; первый при повторной попытке после первоначального сбоя. Для второго: 837 кадров за 33,43 с, медиана 33,34 мс, максимум 69,06 мс.",
     "release_gate": "pending"
   },
+  "iptv_check_paused_2026_12_07": {
+    "status": "paused",
+    "playlist_entries": 2940,
+    "completed_entries": 1169,
+    "next_index": 1170,
+    "last_result_utc": "2026-12-07T21:11:17Z",
+    "frames_observed": 549,
+    "no_frames_observed": 620,
+    "resolution_verified": false,
+    "playlist_sha256": "bc75a82a51d0e3e7e21887b47568414fc32636849d4ad2a5720f5d0334252d5a",
+    "results_sha256": "e48fb988258641859a1fdebdd7915c0f6fb9a3067540cf5aa630d5203b8a73f7",
+    "private_evidence_directory": "~/.panadonik-video.NAMc9K/",
+    "release_gate": "pending"
+  },
   "inspection_2026_11_27": {
     "mode": "read-only network ADB",
     "installed_release": "0.4.11",
