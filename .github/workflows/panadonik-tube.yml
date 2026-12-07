@@ -1,10 +1,10 @@
 name: Panadonik Tube source candidate
 on:
   pull_request:
-    paths: ['apps/panadonik-tube/**', 'apps/smarttube-proxy/sources.json', '.github/workflows/panadonik-tube.yml']
+    paths: ['apps/panadonik-tube/**', 'apps/smarttube-proxy/sources.json', 'apps/smarttube-proxy/proxy-sources.json', 'apps/smarttube-proxy/src/org/tvbox/tubetransport/**', '.github/workflows/panadonik-tube.yml']
   push:
-    branches: ['master']
-    paths: ['apps/panadonik-tube/**', 'apps/smarttube-proxy/sources.json', '.github/workflows/panadonik-tube.yml']
+    branches: ['master', 'candidate/**']
+    paths: ['apps/panadonik-tube/**', 'apps/smarttube-proxy/sources.json', 'apps/smarttube-proxy/proxy-sources.json', 'apps/smarttube-proxy/src/org/tvbox/tubetransport/**', '.github/workflows/panadonik-tube.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -31,9 +31,13 @@ jobs:
         working-directory: apps/panadonik-tube
         run: |
           mkdir -p /tmp/panadonik-test
-          javac --release 8 -d /tmp/panadonik-test overlay/Gateway.java overlay/ProxyPool.java tests/ProxyPoolTest.java tests/GatewayIntegrationTest.java
+          javac --release 8 -d /tmp/panadonik-test overlay/Gateway.java overlay/ProxyPool.java overlay/ProxyChecker.java ../smarttube-proxy/src/org/tvbox/tubetransport/MediaSample.java tests/*.java
           java -cp /tmp/panadonik-test org.tvbox.panadonikproxy.ProxyPoolTest
           java -cp /tmp/panadonik-test org.tvbox.panadonikproxy.GatewayIntegrationTest
+          java -cp /tmp/panadonik-test org.tvbox.panadonikproxy.MediaSampleTest
+          keytool -genkeypair -alias fixture -keyalg RSA -keysize 2048 -validity 2 -dname CN=fixture.googlevideo.com \
+            -ext SAN=dns:fixture.googlevideo.com -storetype PKCS12 -keystore /tmp/panadonik-test/fixture.p12 -storepass test-only
+          java -cp /tmp/panadonik-test org.tvbox.panadonikproxy.MediaProbeIntegrationTest /tmp/panadonik-test/fixture.p12
       - uses: android-actions/setup-android@v3
         with:
           packages: 'platform-tools platforms;android-34 build-tools;30.0.3 ndk;21.0.6113669'

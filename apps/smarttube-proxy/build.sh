@@ -16,7 +16,7 @@ W=$(mktemp -d); trap 'rm -rf "$W"' EXIT
 mkdir -p "$W/classes" "$W/dex" "$W/assets" out
 cp proxy-sources.json "$W/assets/sources.json"
 "$BT/aapt" package -f -M AndroidManifest.xml -A "$W/assets" -I "$AJ" "${TVBOX_AAPT_VERSION_ARGS[@]}" -F "$W/res.apk"
-javac --release 8 -encoding UTF-8 -classpath "$AJ" -d "$W/classes" src/org/tvbox/smarttubeproxy/*.java
+javac --release 8 -encoding UTF-8 -classpath "$AJ" -d "$W/classes" src/org/tvbox/smarttubeproxy/*.java src/org/tvbox/tubetransport/*.java
 jar cf "$W/classes.jar" -C "$W/classes" .
 "$BT/d8" --release --lib "$AJ" --min-api 24 --output "$W/dex" "$W/classes.jar"
 cp "$W/res.apk" "$W/u.apk"

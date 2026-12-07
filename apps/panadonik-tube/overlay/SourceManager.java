@@ -9,10 +9,8 @@ import java.util.concurrent.*;
 import java.util.regex.*;
 
 final class SourceManager {
-    static final class Snapshot {
-        final List<Gateway.Upstream> proxies; final String states;
-        Snapshot(List<Gateway.Upstream> p,String s){proxies=p;states=s;}
-    }
+    private static final int CANDIDATES_PER_SOURCE = 128;
+
     private static byte[] read(InputStream in,int max)throws IOException{
         ByteArrayOutputStream out=new ByteArrayOutputStream();byte[] b=new byte[8192];int n;
         while((n=in.read(b))!=-1){if(out.size()+n>max)throw new IOException("too large");out.write(b,0,n);}
@@ -100,48 +98,72 @@ final class SourceManager {
         for(int i=0;i<header.size();i++)for(String name:names)if(name.equals(header.get(i).trim().toLowerCase(Locale.ROOT)))return i;
         return -1;
     }
-    static Snapshot collect(Context context)throws Exception{
-        File override=new File(context.getFilesDir(),"sources.json");
+    static void collect(Context context, java.util.function.Consumer<List<Gateway.Upstream>> publish)
+            throws Exception {
+        File override = new File(context.getFilesDir(), "sources.json");
         String config;
-        try(InputStream in=override.isFile()?new FileInputStream(override):context.getAssets().open("sources.json")){
-            config=new String(read(in,262144),"UTF-8");
+        try (InputStream in = override.isFile() ? new FileInputStream(override) : context.getAssets().open("sources.json")) {
+            config = new String(read(in, 262144), "UTF-8");
         }
-        JSONArray sources=new JSONArray(config);
-        if(sources.length()>32)throw new IOException("too many sources");
-        ExecutorService pool=Executors.newFixedThreadPool(8);
-        Map<String,Gateway.Upstream> unique=new LinkedHashMap<>();
-        StringBuilder states=new StringBuilder();
-        List<Future<Snapshot>> jobs=new ArrayList<>();
-        try{
-            for(int i=0;i<sources.length();i++){
-                JSONObject source=sources.getJSONObject(i);
-                if(!source.optBoolean("enabled",true))continue;
-                JSONArray allowed=source.optJSONArray("protocols");
-                for(String protocol:new String[]{"http","https","socks4","socks5"}){
-                    boolean supported=allowed==null;
-                    if(allowed!=null)for(int j=0;j<allowed.length();j++)supported|=protocol.equals(allowed.optString(j));
-                    if(supported)jobs.add(pool.submit(()->load(context,source,protocol)));
+        JSONArray sources = new JSONArray(config);
+        if (sources.length() > 32) throw new IOException("too many sources");
+
+        Set<String> deny = policy(context, "proxy-denylist.txt");
+        Set<String> allow = policy(context, "proxy-allowlist.txt");
+        Set<String> seen = new HashSet<>();
+        File manual = new File(context.getFilesDir(), "manual-proxies.txt");
+        String[] protocols = {"http", "https", "socks4", "socks5"};
+        if (manual.isFile()) {
+            String raw;
+            try (InputStream in = new FileInputStream(manual)) {
+                raw = new String(read(in, 262144), "UTF-8");
+            }
+            List<Gateway.Upstream> local = new ArrayList<>();
+            for (String protocol : protocols) local.addAll(parse(raw, protocol, "txt"));
+            publishFiltered(local, allow, deny, seen, publish);
+        }
+
+        ExecutorService pool = Executors.newFixedThreadPool(8);
+        CompletionService<List<Gateway.Upstream>> jobs = new ExecutorCompletionService<>(pool);
+        int submitted = 0;
+        try {
+            for (int i = 0; i < sources.length(); i++) {
+                JSONObject source = sources.getJSONObject(i);
+                if (!source.optBoolean("enabled", true)) continue;
+                JSONArray allowed = source.optJSONArray("protocols");
+                for (String protocol : protocols) {
+                    boolean supported = allowed == null;
+                    if (allowed != null) {
+                        for (int j = 0; j < allowed.length(); j++) supported |= protocol.equals(allowed.optString(j));
+                    }
+                    if (supported) {
+                        jobs.submit(() -> load(context, source, protocol));
+                        submitted++;
+                    }
                 }
             }
-            for(Future<Snapshot> job:jobs){
-                try{
-                    Snapshot result=job.get();
-                    for(Gateway.Upstream p:result.proxies)unique.put(p.toString(),p);
-                    states.append(result.states).append('\n');
-                }catch(ExecutionException e){states.append("Ошибка источника\n");}
+            for (int i = 0; i < submitted; i++) {
+                try {
+                    publishFiltered(jobs.take().get(), allow, deny, seen, publish);
+                } catch (ExecutionException ignored) {
+                    // One unavailable source must not delay publication from other sources.
+                }
             }
-            File manual=new File(context.getFilesDir(),"manual-proxies.txt");
-            if(manual.isFile()){
-                String raw;try(InputStream in=new FileInputStream(manual)){raw=new String(read(in,262144),"UTF-8");}
-                for(String protocol:new String[]{"http","https","socks4","socks5"})
-                    for(Gateway.Upstream p:parse(raw,protocol,"txt"))unique.put(p.toString(),p);
-                states.append("manual локальный список\n");
-            }
-            Set<String> deny=policy(context,"proxy-denylist.txt"),allow=policy(context,"proxy-allowlist.txt");
-            unique.entrySet().removeIf(e->deny.contains(e.getKey())||(!allow.isEmpty()&&!allow.contains(e.getKey())));
-        }finally{pool.shutdownNow();}
-        return new Snapshot(new ArrayList<>(unique.values()),states.toString());
+        } finally {
+            pool.shutdownNow();
+        }
     }
+
+    private static void publishFiltered(List<Gateway.Upstream> routes, Set<String> allow, Set<String> deny,
+                                        Set<String> seen, java.util.function.Consumer<List<Gateway.Upstream>> publish) {
+        List<Gateway.Upstream> accepted = new ArrayList<>();
+        for (Gateway.Upstream route : routes) {
+            String key = route.toString();
+            if (!deny.contains(key) && (allow.isEmpty() || allow.contains(key)) && seen.add(key)) accepted.add(route);
+        }
+        if (!accepted.isEmpty()) publish.accept(accepted);
+    }
+
     private static Set<String> policy(Context context,String name)throws IOException{
         File file=new File(context.getFilesDir(),name);Set<String> values=new HashSet<>();
         if(!file.isFile())return values;
@@ -150,7 +172,7 @@ final class SourceManager {
         }
         return values;
     }
-    private static Snapshot load(Context context,JSONObject source,String protocol)throws Exception{
+    private static List<Gateway.Upstream> load(Context context,JSONObject source,String protocol)throws Exception{
         String id=source.getString("id"),format=source.getString("format");
         if(!id.matches("[a-z0-9_-]{1,40}"))throw new IOException("invalid source id");
         File cache=new File(context.getCacheDir(),id+"-"+protocol+".txt");
@@ -160,17 +182,18 @@ final class SourceManager {
                 String raw=fetch(urls.getString(i).replace("{protocol}",protocol));
                 List<Gateway.Upstream> list=parse(raw,protocol,format);
                 if(list.isEmpty())continue;
-                if(list.size()>128)list=new ArrayList<>(list.subList(0,128));
+                if(list.size()>CANDIDATES_PER_SOURCE)list=new ArrayList<>(list.subList(0,CANDIDATES_PER_SOURCE));
                 android.util.AtomicFile file=new android.util.AtomicFile(cache);
                 FileOutputStream out=file.startWrite();
                 try{out.write(raw.getBytes("UTF-8"));file.finishWrite(out);}catch(IOException e){file.failWrite(out);}
-                return new Snapshot(list,id+" "+protocol+": "+list.size());
+                return list;
             }catch(Exception ignored){}
         }
-        if(System.currentTimeMillis()-cache.lastModified()>3600000L)return new Snapshot(Collections.emptyList(),id+" "+protocol+": недоступен");
+        if(System.currentTimeMillis()-cache.lastModified()>3600000L)return Collections.emptyList();
         try(InputStream in=new android.util.AtomicFile(cache).openRead()){
             List<Gateway.Upstream> list=parse(new String(read(in,2097152),"UTF-8"),protocol,format);
-            return new Snapshot(list,id+" "+protocol+": кеш "+list.size());
-        }catch(Exception e){return new Snapshot(Collections.emptyList(),id+" "+protocol+": недоступен");}
+            if(list.size()>CANDIDATES_PER_SOURCE)list=new ArrayList<>(list.subList(0,CANDIDATES_PER_SOURCE));
+            return list;
+        }catch(Exception e){return Collections.emptyList();}
     }
 }

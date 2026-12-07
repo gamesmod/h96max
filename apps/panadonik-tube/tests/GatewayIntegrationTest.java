@@ -19,25 +19,32 @@ public final class GatewayIntegrationTest {
         }catch(IOException ignored){}}
         public void close()throws IOException{server.close();worker.shutdownNow();}
     }
-    private static Socket connect(Gateway gateway,boolean auth)throws Exception{
+    private static Socket connect(Gateway gateway,String host,boolean auth)throws Exception{
         Socket client=new Socket("127.0.0.1",gateway.port());
         String header=auth?"Proxy-Authorization: Panadonik "+gateway.token()+"\r\n":"";
-        Gateway.write(client.getOutputStream(),"CONNECT www.youtube.com:443 HTTP/1.1\r\nHost: www.youtube.com:443\r\n"+header+"\r\n");
+        Gateway.write(client.getOutputStream(),"CONNECT "+host+":443 HTTP/1.1\r\nHost: "+host+":443\r\n"+header+"\r\n");
         return client;
     }
     public static void main(String[] args)throws Exception{
-        Gateway gateway=new Gateway();gateway.start();
+        Gateway gateway=new Gateway(true);gateway.start();
+        String media = "r1.googlevideo.com";
         try(Mock first=new Mock();Mock second=new Mock()){
+            try (Socket client = connect(gateway, media, true)) {
+                require(Gateway.line(client.getInputStream()).contains("403"));
+            }
             gateway.select(Gateway.Upstream.forTest("http","127.0.0.1",first.server.getLocalPort()));
-            try(Socket rejected=connect(gateway,false)){require(Gateway.line(rejected.getInputStream()).contains("407"));}
-            try(Socket client=connect(gateway,true)){
+            try(Socket rejected=connect(gateway,media,false)){require(Gateway.line(rejected.getInputStream()).contains("407"));}
+            try (Socket rejected = connect(gateway, "www.youtube.com", true)) {
+                require(Gateway.line(rejected.getInputStream()).contains("403"));
+            }
+            try(Socket client=connect(gateway,media,true)){
                 require(Gateway.line(client.getInputStream()).contains("200"));Gateway.headers(client.getInputStream());
                 client.getOutputStream().write("PING".getBytes(StandardCharsets.US_ASCII));client.getOutputStream().flush();
                 byte[] result=new byte[4];new DataInputStream(client.getInputStream()).readFully(result);
                 require("PING".equals(new String(result,StandardCharsets.US_ASCII)));
             }
             gateway.select(Gateway.Upstream.forTest("http","127.0.0.1",second.server.getLocalPort()));
-            try(Socket client=connect(gateway,true)){require(Gateway.line(client.getInputStream()).contains("200"));}
+            try(Socket client=connect(gateway,media,true)){require(Gateway.line(client.getInputStream()).contains("200"));}
         }finally{gateway.close();}
         System.out.println("Gateway auth, tunnel and failover: PASS");
     }

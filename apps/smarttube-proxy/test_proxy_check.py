@@ -1,4 +1,7 @@
+import subprocess
 import unittest
+from pathlib import Path
+from unittest.mock import patch
 import proxy_check as p
 
 class ProxyTests(unittest.TestCase):
@@ -40,6 +43,21 @@ class ProxyTests(unittest.TestCase):
         self.assertFalse(p.media_payload(headers.replace(b"262143", b"262142"), media))
         self.assertFalse(p.media_payload(headers, media[:-1]))
         self.assertFalse(p.media_payload(headers, b"x" * p.MEDIA_BYTES))
+
+    def test_media_request_writes_the_body_to_the_probe_file(self):
+        def curl(args, **kwargs):
+            self.assertEqual(args.count("--output"), 1)
+            Path(args[args.index("--dump-header") + 1]).write_bytes(
+                b"HTTP/1.1 206 Partial Content\r\nContent-Range: bytes 0-262143/999999\r\n\r\n")
+            Path(args[args.index("--output") + 1]).write_bytes(
+                (b"\x00\x00\x00\x10ftypmp42\x00\x00\x00\x00"
+                 b"\x00\x00\x00\x10mdat12345678").ljust(p.MEDIA_BYTES, b"\x00"))
+            return subprocess.CompletedProcess(args, 0, stdout="206 262144 0.1 1500000 video/mp4")
+
+        with patch.object(p.subprocess, "run", side_effect=curl):
+            result = p.request(("http", "8.8.8.8", 8080),
+                               "https://r1.googlevideo.com/videoplayback?fixture=1", media=True)
+        self.assertEqual(p.classify_media(result, 10), "WORKING")
 
     def test_media_status(self):
         self.assertEqual(p.classify_media((0,206,p.MEDIA_BYTES,100,12,"video/mp4",True),10),"WORKING")
