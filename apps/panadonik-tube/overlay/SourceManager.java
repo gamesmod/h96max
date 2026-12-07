@@ -9,6 +9,8 @@ import java.util.concurrent.*;
 import java.util.regex.*;
 
 final class SourceManager {
+    private static final int CANDIDATES_PER_SOURCE = 128;
+
     static final class Snapshot {
         final List<Gateway.Upstream> proxies; final String states;
         Snapshot(List<Gateway.Upstream> p,String s){proxies=p;states=s;}
@@ -160,7 +162,7 @@ final class SourceManager {
                 String raw=fetch(urls.getString(i).replace("{protocol}",protocol));
                 List<Gateway.Upstream> list=parse(raw,protocol,format);
                 if(list.isEmpty())continue;
-                if(list.size()>128)list=new ArrayList<>(list.subList(0,128));
+                if(list.size()>CANDIDATES_PER_SOURCE)list=new ArrayList<>(list.subList(0,CANDIDATES_PER_SOURCE));
                 android.util.AtomicFile file=new android.util.AtomicFile(cache);
                 FileOutputStream out=file.startWrite();
                 try{out.write(raw.getBytes("UTF-8"));file.finishWrite(out);}catch(IOException e){file.failWrite(out);}
@@ -170,6 +172,7 @@ final class SourceManager {
         if(System.currentTimeMillis()-cache.lastModified()>3600000L)return new Snapshot(Collections.emptyList(),id+" "+protocol+": недоступен");
         try(InputStream in=new android.util.AtomicFile(cache).openRead()){
             List<Gateway.Upstream> list=parse(new String(read(in,2097152),"UTF-8"),protocol,format);
+            if(list.size()>CANDIDATES_PER_SOURCE)list=new ArrayList<>(list.subList(0,CANDIDATES_PER_SOURCE));
             return new Snapshot(list,id+" "+protocol+": кеш "+list.size());
         }catch(Exception e){return new Snapshot(Collections.emptyList(),id+" "+protocol+": недоступен");}
     }

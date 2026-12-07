@@ -1,129 +1,234 @@
 package org.tvbox.panadonikproxy;
 
 import android.content.Context;
+import android.net.ConnectivityManager;
+import android.net.Network;
 import android.os.SystemClock;
 import android.util.Log;
-import java.net.*;
-import java.util.*;
-import java.util.concurrent.*;
 
-/** Process-local automatic proxy selection. No credentials or media URLs are collected. */
+import java.net.InetSocketAddress;
+import java.net.Proxy;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.concurrent.*;
+import java.util.concurrent.atomic.AtomicBoolean;
+
+/** Selects a backup for anonymous media. The player starts on the direct connection. */
 public final class AutoProxy {
     private static final String TAG = "PanadonikProxy";
+    private static final int PARALLEL = 4;
+    private static final long SAMPLE_AGE = 90_000;
+    private static final long SWITCH_INTERVAL = 15_000;
+    private static final double MIN_MBPS = 5;
     private static final ProxyPool pool = new ProxyPool();
-    private static final Gateway gateway = new Gateway();
+    private static final Gateway gateway = new Gateway(true);
     private static final ScheduledExecutorService clock = Executors.newSingleThreadScheduledExecutor();
-    private static final ExecutorService workers = Executors.newFixedThreadPool(16);
-    private static volatile boolean enabled;
+    private static final ExecutorService workers = Executors.newFixedThreadPool(PARALLEL);
+    private static final AtomicBoolean scanQueued = new AtomicBoolean();
+    private static volatile Proxy local;
     private static Context context;
-    private static long refreshed, lastRotate;
-    private static List<Gateway.Upstream> pending = new ArrayList<>();
-    private static int cursor;
-    private static int sourceCount;
+    private static Network defaultNetwork;
+    private static boolean networkDown;
     private static ProxyState state;
-    private static int initialChecked, initialAccepted;
+    private static long refreshed, lastRotate, sampleAt, lastMediaAt;
+    private static boolean backupRequested;
+    private static Gateway.Upstream lastUsedBackup;
+    private static boolean restartScan;
+    private static int switches;
+    private static boolean refreshRequested;
+    private static String sample;
+    private static double speed;
+    private static long measuredAt;
+    private static List<Gateway.Upstream> pending = Collections.emptyList();
+    private static int cursor;
+
     private static long now() { return SystemClock.elapsedRealtime(); }
-    public static boolean enabled() { return enabled && state != null && state.enabled(); }
+
+    public static boolean enabled() { return local != null && state.enabled(); }
     public static boolean configured(Context ctx) { return new ProxyState(ctx).enabled(); }
     public static boolean rotationConfigured(Context ctx) { return new ProxyState(ctx).rotate(); }
-    public static String status(Context ctx) { return new ProxyState(ctx).summary(); }
-    public static synchronized void setEnabled(Context ctx, boolean value) {
-        if (state == null) state = new ProxyState(ctx.getApplicationContext());
-        state.setEnabled(value); applyChoice();
+
+    public static synchronized String status(Context ctx) {
+        Gateway.Upstream current = pool.current();
+        String route = current != null && backupRequested && enabled() ? current.protocol : "прямой";
+        return String.format(java.util.Locale.ROOT, "%s · резерв: %d · последняя проба: %s", route,
+                pool.size(now()), measuredAt == 0 ? "—" : String.format(java.util.Locale.ROOT,
+                        "%.1f Мбит/с, %d с назад", speed, (now() - measuredAt) / 1000));
     }
+
+    public static synchronized void setEnabled(Context ctx, boolean value) {
+        new ProxyState(ctx).setEnabled(value);
+        if (!value) {
+            resetPlayback();
+        }
+    }
+
     public static void setRotation(Context ctx, boolean value) { new ProxyState(ctx).setRotate(value); }
-    public static synchronized void refresh() { refreshed = 0; }
+
+    public static synchronized void refresh() {
+        refreshRequested = true;
+        requestScan();
+    }
+
     public static synchronized void start(Context ctx) {
-        if (enabled) return;
+        if (local != null) return;
         context = ctx.getApplicationContext();
         state = new ProxyState(context);
-        int port = 1;
-        try { gateway.start(); port = gateway.port(); } catch (Exception e) { Log.e(TAG, "Local gateway unavailable"); }
-        System.setProperty("panadonik.proxyToken",gateway.token());
-        final Proxy local = new Proxy(Proxy.Type.HTTP, new InetSocketAddress("127.0.0.1", port));
-        for (String key : new String[]{"http.proxyHost","http.proxyPort","https.proxyHost","https.proxyPort",
-                "socksProxyHost","socksProxyPort","http.proxyUser","http.proxyPassword",
-                "https.proxyUser","https.proxyPassword","socksProxyUser","socksProxyPassword"})
-            System.clearProperty(key);
-        ProxySelector.setDefault(new ProxySelector() {
-            @Override public List<Proxy> select(URI uri) {
-                String host = uri.getHost();
-                return Collections.singletonList(host != null && Gateway.permitted(host.toLowerCase(Locale.ROOT)) ? local : Proxy.NO_PROXY);
-            }
-            @Override public void connectFailed(URI uri, SocketAddress sa, java.io.IOException error) {}
-        });
-        enabled = true;
-        clock.scheduleWithFixedDelay(AutoProxy::tick, 0, 20, TimeUnit.SECONDS);
+        try {
+            gateway.start();
+            local = new Proxy(Proxy.Type.HTTP, new InetSocketAddress("127.0.0.1", gateway.port()));
+        } catch (java.io.IOException e) {
+            Log.e(TAG, "Local media gateway unavailable");
+            return;
+        }
+        ConnectivityManager connectivity = context.getSystemService(ConnectivityManager.class);
+        if (connectivity != null && android.os.Build.VERSION.SDK_INT >= 24
+                && context.checkSelfPermission(android.Manifest.permission.ACCESS_NETWORK_STATE)
+                    == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            defaultNetwork = connectivity.getActiveNetwork();
+            networkDown = defaultNetwork == null;
+            connectivity.registerDefaultNetworkCallback(new ConnectivityManager.NetworkCallback() {
+                @Override public void onAvailable(Network network) { networkChanged(network, false); }
+                @Override public void onLost(Network network) { networkChanged(network, true); }
+            });
+        }
+        clock.scheduleWithFixedDelay(AutoProxy::tick, 10, 10, TimeUnit.SECONDS);
     }
-    private static synchronized void applyChoice() {
-        gateway.select(enabled() ? pool.choose(now()) : null);
+
+    private static synchronized void networkChanged(Network network, boolean lost) {
+        boolean isCurrentNetwork = network.equals(defaultNetwork);
+        if ((lost && !isCurrentNetwork) || (!lost && isCurrentNetwork)) return;
+        defaultNetwork = lost ? null : network;
+        networkDown = lost;
+        resetPlayback();
+        refreshRequested = true;
     }
-    public static synchronized boolean rotateOnBuffering() {
-        if (!enabled() || !state.rotate()) return false;
+
+    public static synchronized void resetPlayback() {
+        backupRequested = false;
+        sample = null;
+        lastUsedBackup = null;
+        restartScan = true;
+        measuredAt = 0;
+        lastRotate = 0;
+        lastMediaAt = 0;
+        switches = 0;
+        pool.clear();
+        gateway.select(null);
+    }
+
+    public static Proxy localProxy() { return local; }
+    public static String localAuthorization() { return "Panadonik " + gateway.token(); }
+
+    public static synchronized boolean useBackup(String url, boolean videoCandidate) {
+        if (!enabled() || networkDown || !ProxyChecker.validMedia(url)) return false;
         long time = now();
-        Gateway.Upstream old = pool.current();
-        if (old == null || (lastRotate != 0 && time - lastRotate < 15000)) return false;
+        if (lastMediaAt != 0 && time - lastMediaAt >= SAMPLE_AGE) resetPlayback();
+        lastMediaAt = time;
+        if (videoCandidate && (sample == null || time - sampleAt >= SAMPLE_AGE)) {
+            sample = url;
+            sampleAt = time;
+            requestScan();
+        }
+        if (!backupRequested || !selectBackup(time)) return false;
+        lastUsedBackup = pool.current();
+        return true;
+    }
+
+    public static synchronized boolean rotateOnBuffering() {
+        if (!enabled() || networkDown || !state.rotate() || sample == null || switches >= 2) return false;
+        long time = now();
+        if (lastRotate != 0 && time - lastRotate < SWITCH_INTERVAL) return false;
+        if (lastUsedBackup != null) {
+            pool.fail(lastUsedBackup, time);
+            lastUsedBackup = null;
+        }
+        backupRequested = true;
         lastRotate = time;
-        Gateway.Upstream next = pool.fail(old, time);
+        requestScan();
+        if (!selectBackup(time)) return false;
+        switches++;
+        return true;
+    }
+
+    private static boolean selectBackup(long time) {
+        Gateway.Upstream next = pool.choose(time);
         gateway.select(next);
-        Log.i(TAG, "Buffering: route rotated, available=" + pool.size(time));
         return next != null;
     }
-    static int successfulSources(String states) {
-        Set<String> ids = new HashSet<>();
-        for (String line : states.split("\n")) {
-            String[] parts = line.split(" ");
-            if (parts.length == 3 && parts[2].matches("[1-9][0-9]*")) ids.add(parts[0]);
-            if (parts.length == 4 && parts[2].equals("кеш") && parts[3].matches("[1-9][0-9]*")) ids.add(parts[0]);
-        }
-        return ids.size();
+
+    private static void requestScan() {
+        if (!scanQueued.compareAndSet(false, true)) return;
+        clock.execute(() -> {
+            try { tick(); }
+            finally { scanQueued.set(false); }
+        });
     }
+
     private static void tick() {
+        String media;
+        boolean reload;
+        boolean restart;
+        long time = now();
+        synchronized (AutoProxy.class) {
+            if (!enabled() || networkDown || sample == null) return;
+            if (time - sampleAt >= SAMPLE_AGE) {
+                sample = null;
+                return;
+            }
+            media = sample;
+            reload = refreshRequested || refreshed == 0 || time - refreshed > 300_000;
+            refreshRequested = false;
+            restart = restartScan;
+            restartScan = false;
+        }
         try {
-            long time = now();
-            if (refreshed == 0 || (state.initialComplete() && time - refreshed > 300000) ||
-                    (!state.initialComplete() && sourceCount < 5 && time - refreshed > 30000) ||
-                    (state.initialComplete() && cursor >= pending.size() && pool.size(time) < 2 && time - refreshed > 30000)) {
-                SourceManager.Snapshot snapshot = SourceManager.collect(context);
-                sourceCount = successfulSources(snapshot.states);
+            if (reload) {
+                pending = new ArrayList<>(SourceManager.collect(context).proxies);
+                Collections.shuffle(pending);
                 refreshed = now();
-                pending = sourceCount >= 5 ? snapshot.proxies : new ArrayList<>();
-                Collections.shuffle(pending); cursor = 0;
-                if (!state.initialComplete()) {
-                    initialChecked = 0; initialAccepted = 0; state.begin(sourceCount, pending.size());
-                }
-                Log.i(TAG, "Sources=" + sourceCount + ", unique candidates=" + pending.size());
             }
-            List<Gateway.Upstream> recheck = pool.candidates(now());
-            if (!recheck.isEmpty()) checkBatch(recheck, true);
-            int budget = 32;
-            while (cursor < pending.size() && (!state.initialComplete() || pool.size(now()) < 6) && budget > 0) {
-                int end = Math.min(cursor + 16, pending.size());
-                checkBatch(new ArrayList<>(pending.subList(cursor, end)), false);
-                budget -= end - cursor; cursor = end;
-            }
-            if (!state.initialComplete() && sourceCount >= 5 && cursor >= pending.size()) state.complete(initialChecked, initialAccepted);
-            applyChoice();
-            Log.i(TAG, "Reachable routes=" + pool.size(now()) + "; source count=" + sourceCount);
-        } catch (Exception e) { Log.w(TAG, "Proxy scan failed"); }
+            if (restart || reload) cursor = 0;
+            if (cursor >= pending.size() || pool.size(now()) >= 2) return;
+            int end = Math.min(cursor + PARALLEL, pending.size());
+            checkBatch(pending.subList(cursor, end), media);
+            cursor = end;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        } catch (Exception e) {
+            Log.w(TAG, "Media route scan failed");
+        }
     }
-    private static void checkBatch(List<Gateway.Upstream> list, boolean recheck) throws Exception {
-        List<Future<ProxyChecker.Result>> futures = new ArrayList<>();
-        for (Gateway.Upstream p : list) futures.add(workers.submit(() -> ProxyChecker.probe(p)));
-        long deadline = now() + 25000;
-        for (int i = 0; i < list.size(); i++) {
-            Gateway.Upstream p = list.get(i);
-            try {
-                ProxyChecker.Result r = futures.get(i).get(Math.max(1, deadline - now()), TimeUnit.MILLISECONDS);
-                if ("REACHABLE".equals(r.status)) pool.offer(p, now(), r.ms);
-                else if (recheck) pool.fail(p, now());
-                if (!state.initialComplete() && !recheck) { initialChecked++; if ("REACHABLE".equals(r.status)) initialAccepted++; state.progress(initialChecked, initialAccepted); }
-            } catch (ExecutionException | TimeoutException e) {
-                futures.get(i).cancel(true);
-                if (recheck) pool.fail(p, now());
-                if (!state.initialComplete() && !recheck) { initialChecked++; state.progress(initialChecked, initialAccepted); }
+
+    private static void checkBatch(List<Gateway.Upstream> routes, String media) throws InterruptedException {
+        CompletionService<ProxyChecker.Result> results = new ExecutorCompletionService<>(workers);
+        java.util.Map<Future<ProxyChecker.Result>, Gateway.Upstream> jobs = new java.util.HashMap<>();
+        for (Gateway.Upstream route : routes) {
+            Future<ProxyChecker.Result> job = results.submit(() -> ProxyChecker.check(route, media, 3000, MIN_MBPS));
+            jobs.put(job, route);
+        }
+        long deadline = now() + 15_000;
+        try {
+            for (int i = 0; i < routes.size(); i++) {
+                Future<ProxyChecker.Result> job = results.poll(Math.max(0, deadline - now()), TimeUnit.MILLISECONDS);
+                if (job == null) break;
+                try {
+                    ProxyChecker.Result result = job.get();
+                    synchronized (AutoProxy.class) {
+                        if (!enabled() || sample != media || now() - sampleAt >= SAMPLE_AGE) return;
+                        measuredAt = now();
+                        if (!result.usable()) continue;
+                        speed = result.mbps;
+                        pool.offer(jobs.get(job), measuredAt, result.ms, result.mbps);
+                        if (backupRequested) selectBackup(measuredAt);
+                    }
+                } catch (ExecutionException ignored) {
+                    // One failed candidate must not discard the rest of the batch.
+                }
             }
-            applyChoice();
+        } finally {
+            for (Future<ProxyChecker.Result> job : jobs.keySet()) job.cancel(true);
         }
     }
 }

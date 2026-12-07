@@ -10,6 +10,11 @@ import java.security.SecureRandom;
 /** CONNECT only; TLS is end-to-end. New tunnels use new upstream; existing tunnels are not migrated. */
 public final class Gateway implements Closeable {
     public static final int PORT = 18765;
+    private final boolean mediaOnly;
+
+    public Gateway() { this(false); }
+
+    Gateway(boolean mediaOnly) { this.mediaOnly = mediaOnly; }
     private final String token=createToken();
     private static String createToken(){
         byte[] bytes=new byte[24];new SecureRandom().nextBytes(bytes);StringBuilder out=new StringBuilder();
@@ -73,9 +78,12 @@ public final class Gateway implements Closeable {
     static int byteOf(InputStream in) throws IOException {int b=in.read();if(b<0)throw new EOFException();return b;}
     static void skip(InputStream in,int n)throws IOException{for(int i=0;i<n;i++)byteOf(in);}
     public static Socket connect(Upstream upstream,String host,int timeout)throws IOException{
-        if(!permitted(host))throw new IOException("destination denied");
-        Socket socket=new Socket(Proxy.NO_PROXY);
+        return connect(new Socket(Proxy.NO_PROXY), upstream, host, timeout);
+    }
+
+    static Socket connect(Socket socket, Upstream upstream, String host, int timeout) throws IOException {
         try{
+            if (!permitted(host)) throw new IOException("destination denied");
             socket.connect(new InetSocketAddress(upstream.ip,upstream.port),timeout);
             socket.setSoTimeout(timeout);
             InputStream in=socket.getInputStream();OutputStream out=socket.getOutputStream();
@@ -116,7 +124,7 @@ public final class Gateway implements Closeable {
     private ServerSocket server;
     public synchronized void select(Upstream upstream){
         Upstream previous=active.getAndSet(upstream);
-        if(previous!=null && previous!=upstream){
+        if(previous!=upstream){
             for(Socket s:sockets)try{s.close();}catch(IOException ignored){}
         }
         notifyAll();
@@ -159,13 +167,13 @@ public final class Gateway implements Closeable {
             }
             String host=request[1].substring(0,request[1].length()-4).toLowerCase(java.util.Locale.ROOT);
             Upstream selected=active.get();
-            if(!permitted(host)){write(c.getOutputStream(),"HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n");return;}
+            if(!permitted(host) || (mediaOnly && (!host.endsWith(".googlevideo.com") || selected == null))){write(c.getOutputStream(),"HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n");return;}
             Socket remote;
             try{remote=selected==null?connectDirect(host,5000):connect(selected,host,5000);}
             catch(IOException e){write(c.getOutputStream(),"HTTP/1.1 502 Bad Gateway\r\nConnection: close\r\n\r\n");return;}
             sockets.add(remote);
             try(Socket r=remote){
-                if(selected!=null&&active.get()!=selected)return;
+                if(active.get()!=selected)return;
                 c.setSoTimeout(120000);r.setSoTimeout(120000);
                 write(c.getOutputStream(),"HTTP/1.1 200 Connection established\r\n\r\n");
                 Future<?> f=returns.submit(()->copy(r,c));
