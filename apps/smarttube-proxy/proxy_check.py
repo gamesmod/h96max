@@ -149,11 +149,12 @@ def request(proxy, url, media=False, connect_timeout=5, timeout=15):
             "--proxy", proxy_url(proxy), "--noproxy", "", "--connect-timeout", str(connect_timeout),
             "--max-time", str(timeout), "--max-filesize", str(MEDIA_BYTES if media else 524288),
             "--range", "0-" + str(MEDIA_BYTES-1 if media else 65535),
-            "--output", os.devnull, "--write-out", "%{http_code} %{size_download} %{time_starttransfer} %{speed_download} %{content_type}"]
+            "--write-out", "%{http_code} %{size_download} %{time_starttransfer} %{speed_download} %{content_type}"]
     with tempfile.TemporaryDirectory() as work:
         body_path, headers_path = Path(work) / "body", Path(work) / "headers"
         if media:
-            args.extend(["--dump-header", str(headers_path), "--output", str(body_path)])
+            args.extend(["--dump-header", str(headers_path)])
+        args.extend(["--output", str(body_path) if media else os.devnull])
         try:
             result = subprocess.run(args, input='url = "' + url + '"\n', text=True,
                                     stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,

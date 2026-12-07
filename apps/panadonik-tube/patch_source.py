@@ -153,11 +153,13 @@ def transform(path, text):
     }""")
         text = replace_once(text, "    public void onLongBuffering() {",
             "    public void onLongBuffering() {\n        if (recoverRoute()) return;")
-        text = replace_once(text,
+        buffering_start = text.index("    public void onLongBuffering() {")
+        buffering_end = text.index("    public void onBuffering() {", buffering_start)
+        text = text[:buffering_start] + replace_once(text[buffering_start:buffering_end],
             "        } else if (!mBufferingDetector.isPlayable()) {",
             """        } else if (lowerRouteQuality()) {
             return;
-        } else if (!mBufferingDetector.isPlayable()) {""")
+        } else if (!mBufferingDetector.isPlayable()) {""") + text[buffering_end:]
         for event in ("onBuffering", "onSeekEnd"):
             signature = f"    public void {event}() {{"
             text = replace_once(text, signature, signature + "\n        armRouteRecovery();")

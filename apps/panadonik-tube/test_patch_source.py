@@ -56,6 +56,12 @@ android {
         }
     }
 """
+        source += """    private void runEngineErrorAction() {
+        if (isStreamEnded()) {
+        } else if (!mBufferingDetector.isPlayable()) {
+        }
+    }
+"""
         s = transform(path, source)
         self.assertEqual(s.count("armRouteRecovery();"), 2)
         self.assertIn("Utils.postDelayed(mRouteRecovery, 5_000);", s)
@@ -63,6 +69,7 @@ android {
         self.assertNotIn("isOfflineVideo()", s)
         self.assertEqual(s.count("Utils.removeCallbacks(mRouteRecovery);"), 6)
         self.assertIn("rotateOnBuffering()", s)
+        self.assertEqual(s.count("} else if (lowerRouteQuality()) {"), 1)
         self.assertIn("invalidateCache()", s)
         self.assertIn("reloadVideo()", s)
     def test_sources(self):
