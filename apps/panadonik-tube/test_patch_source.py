@@ -40,7 +40,11 @@ android {
     def test_failover_hook(self):
         path = next(p for p in PATHS if p.endswith("/ErrorFixerController.java"))
         source = """    private VideoLoaderController mVideoLoaderController;
-    public void onLongBuffering() {}
+    public void onLongBuffering() {
+        if (isStreamEnded()) {
+        } else if (!mBufferingDetector.isPlayable()) {
+        }
+    }
     public void onBuffering() {}
     public void onSeekEnd() {}
     public void onPlay() {}
@@ -53,8 +57,11 @@ android {
     }
 """
         s = transform(path, source)
-        self.assertEqual(s.count("Utils.postDelayed(mRouteRecovery, 5_000);"), 2)
-        self.assertEqual(s.count("Utils.removeCallbacks(mRouteRecovery);"), 5)
+        self.assertEqual(s.count("armRouteRecovery();"), 2)
+        self.assertIn("Utils.postDelayed(mRouteRecovery, 5_000);", s)
+        self.assertIn("Utils.postDelayed(mRouteRecovery, 3_000);", s)
+        self.assertNotIn("isOfflineVideo()", s)
+        self.assertEqual(s.count("Utils.removeCallbacks(mRouteRecovery);"), 6)
         self.assertIn("rotateOnBuffering()", s)
         self.assertIn("invalidateCache()", s)
         self.assertIn("reloadVideo()", s)

@@ -145,9 +145,9 @@ public final class AutoProxy {
             lastUsedBackup = null;
         }
         backupRequested = true;
-        lastRotate = time;
         requestScan();
         if (!selectBackup(time)) return false;
+        lastRotate = time;
         switches++;
         return true;
     }

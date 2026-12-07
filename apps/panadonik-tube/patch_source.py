@@ -107,24 +107,60 @@ def transform(path, text):
         text = replace_once(text,
             "    private VideoLoaderController mVideoLoaderController;",
             """    private VideoLoaderController mVideoLoaderController;
-    private final Runnable mRouteRecovery = () -> recoverRoute();
+    private final Runnable mRouteRecovery = this::pollRouteRecovery;
+    private int mRouteChecksRemaining;
+    private int mRouteQualityCeiling = Integer.MAX_VALUE;
+
+    private void armRouteRecovery() {
+        if (!org.tvbox.panadonikproxy.AutoProxy.enabled()) return;
+        mRouteChecksRemaining = 4;
+        Utils.postDelayed(mRouteRecovery, 5_000);
+    }
+
+    private void pollRouteRecovery() {
+        if (recoverRoute() || --mRouteChecksRemaining <= 0) return;
+        Utils.postDelayed(mRouteRecovery, 3_000);
+    }
 
     private boolean recoverRoute() {
-        if (getPlayer() != null && !isOfflineVideo() && !isStreamEnded()
-                && org.tvbox.panadonikproxy.AutoProxy.rotateOnBuffering()) {
-            mBufferingDetector.onStopBuffering();
-            YouTubeServiceManager.instance().invalidateCache();
-            mVideoLoaderController.reloadVideo();
-            return true;
+        if (getPlayer() == null || getVideo() == null || isStreamEnded()
+                || !org.tvbox.panadonikproxy.AutoProxy.rotateOnBuffering()) return false;
+        Utils.removeCallbacks(mRouteRecovery);
+        mBufferingDetector.reset();
+        YouTubeServiceManager.instance().invalidateCache();
+        mVideoLoaderController.reloadVideo();
+        return true;
+    }
+
+    private boolean lowerRouteQuality() {
+        if (!org.tvbox.panadonikproxy.AutoProxy.enabled() || getPlayer() == null
+                || !mBufferingDetector.isPlayable()) return false;
+        FormatItem current = getPlayer().getVideoFormat();
+        List<FormatItem> formats = getPlayer().getVideoFormats();
+        if (current == null || formats == null) return false;
+        int height = Math.min(mRouteQualityCeiling, current.getHeight());
+        int target = height > 720 ? 720 : height > 480 ? 480 : height > 360 ? 360 : 0;
+        FormatItem best = null;
+        for (FormatItem format : formats) {
+            if (format.getTrack() == null || format.getHeight() < 360 || format.getHeight() > target) continue;
+            if (best == null || format.getHeight() > best.getHeight()) best = format;
         }
-        return false;
+        if (best == null) return false;
+        mRouteQualityCeiling = best.getHeight();
+        getPlayerData().setTempVideoFormat(best);
+        getPlayer().setFormat(best);
+        return true;
     }""")
         text = replace_once(text, "    public void onLongBuffering() {",
             "    public void onLongBuffering() {\n        if (recoverRoute()) return;")
+        text = replace_once(text,
+            "        } else if (!mBufferingDetector.isPlayable()) {",
+            """        } else if (lowerRouteQuality()) {
+            return;
+        } else if (!mBufferingDetector.isPlayable()) {""")
         for event in ("onBuffering", "onSeekEnd"):
             signature = f"    public void {event}() {{"
-            text = replace_once(text, signature,
-                signature + "\n        Utils.postDelayed(mRouteRecovery, 5_000);")
+            text = replace_once(text, signature, signature + "\n        armRouteRecovery();")
         for event, signature in (
                 ("onPlay", ""), ("onPause", ""), ("onFinish", ""),
                 ("onEngineReleased", ""), ("onNewVideo", "Video item")):
@@ -134,6 +170,7 @@ def transform(path, text):
         return replace_once(text,
             "if (!TextUtils.equals(videoId, mForbidden403VideoId)) {",
             """if (!TextUtils.equals(videoId, mForbidden403VideoId)) {
+            mRouteQualityCeiling = Integer.MAX_VALUE;
             org.tvbox.panadonikproxy.AutoProxy.resetPlayback();""")
     raise ValueError("Unknown patch path")
 
