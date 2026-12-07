@@ -1,6 +1,6 @@
 # Panadonik для H96 Max RK3318
 
-<p align="center"><img src="assets/panadonik.svg" alt="Panadonik — матричный экран" width="680"></p>
+<p align="center"><img src="assets/icon.svg" alt="Panadonik OS" width="96" height="96"></p>
 
 Значок проекта: [`assets/icon.svg`](assets/icon.svg). Крупные образы, архивы, APK и бинарные компоненты при добавлении в Git хранятся через Git LFS; исходники, документация и SVG остаются обычными Git-файлами.
 
