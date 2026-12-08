@@ -26,6 +26,7 @@ public final class ProxyPoolTest {
         require(!Gateway.publicV4("127.0.0.1"));
         require(!Gateway.publicV4("10.0.0.1"));
         require(!Gateway.publicV4("192.168.1.1"));
+        require(!Gateway.publicV4("192.0.0.1"));
         require(Gateway.permitted("rr1.googlevideo.com"));
         require(!Gateway.permitted("googlevideo.com.evil.example"));
         require(c.protocol.equals("socks4"));
