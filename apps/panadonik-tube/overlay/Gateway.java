@@ -6,6 +6,9 @@ import java.nio.charset.StandardCharsets;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicReference;
 import java.security.SecureRandom;
+import javax.net.ssl.SSLParameters;
+import javax.net.ssl.SSLSocket;
+import javax.net.ssl.SSLSocketFactory;
 
 /** CONNECT only; TLS is end-to-end. New tunnels use new upstream; existing tunnels are not migrated. */
 public final class Gateway implements Closeable {
@@ -44,7 +47,7 @@ public final class Gateway implements Closeable {
         int a=x[0], b=x[1], c=x[2];
         return a>0 && a<224 && a!=10 && a!=127 &&
             !(a==100 && b>=64 && b<=127) && !(a==169 && b==254) &&
-            !(a==172 && b>=16 && b<=31) && !(a==192 && (b==168 || (b==0 && (c==0 || c==2)))) &&
+            !(a==172 && b>=16 && b<=31) && !(a==192 && (b==168 || b==0)) &&
             !(a==198 && (b==18 || b==19 || (b==51 && c==100))) && !(a==203 && b==0 && c==113) &&
             !(a==192 && b==88 && c==99);
     }
@@ -82,11 +85,22 @@ public final class Gateway implements Closeable {
     }
 
     static Socket connect(Socket socket, Upstream upstream, String host, int timeout) throws IOException {
+        Socket tunnel = socket;
         try{
             if (!permitted(host)) throw new IOException("destination denied");
             socket.connect(new InetSocketAddress(upstream.ip,upstream.port),timeout);
             socket.setSoTimeout(timeout);
-            InputStream in=socket.getInputStream();OutputStream out=socket.getOutputStream();
+            if(upstream.protocol.equals("https")) {
+                SSLSocket tls=(SSLSocket)((SSLSocketFactory)SSLSocketFactory.getDefault())
+                        .createSocket(socket,upstream.ip,upstream.port,true);
+                tunnel=tls;
+                tls.setSoTimeout(timeout);
+                SSLParameters params=tls.getSSLParameters();
+                params.setEndpointIdentificationAlgorithm("HTTPS");
+                tls.setSSLParameters(params);
+                tls.startHandshake();
+            }
+            InputStream in=tunnel.getInputStream();OutputStream out=tunnel.getOutputStream();
             if(upstream.protocol.equals("http")||upstream.protocol.equals("https")){
                 write(out,"CONNECT "+host+":443 HTTP/1.1\r\nHost: "+host+":443\r\n\r\n");
                 if(!line(in).matches("HTTP/1\\.[01] 200(?: .*)?"))throw new IOException("CONNECT rejected");
@@ -107,8 +121,8 @@ public final class Gateway implements Closeable {
                 if(byteOf(in)!=0||byteOf(in)!=90)throw new IOException("SOCKS4 connect rejected");
                 skip(in,6);
             }
-            return socket;
-        }catch(IOException|RuntimeException e){try{socket.close();}catch(IOException ignored){}throw e;}
+            return tunnel;
+        }catch(IOException|RuntimeException e){try{tunnel.close();}catch(IOException ignored){}throw e;}
     }
     private static Socket connectDirect(String host,int timeout)throws IOException{
         if(!permitted(host))throw new IOException("destination denied");

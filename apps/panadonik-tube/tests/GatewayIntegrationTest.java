@@ -46,6 +46,23 @@ public final class GatewayIntegrationTest {
             gateway.select(Gateway.Upstream.forTest("http","127.0.0.1",second.server.getLocalPort()));
             try(Socket client=connect(gateway,media,true)){require(Gateway.line(client.getInputStream()).contains("200"));}
         }finally{gateway.close();}
+        try(ServerSocket server=new ServerSocket(0,1,InetAddress.getByName("127.0.0.1"))){
+            ExecutorService worker=Executors.newSingleThreadExecutor();
+            try {
+                Future<Integer> firstByte=worker.submit(()->{
+                    try(Socket peer=server.accept()){
+                        peer.setSoTimeout(3000);
+                        return peer.getInputStream().read();
+                    }
+                });
+                try {
+                    Gateway.connect(Gateway.Upstream.forTest("https","127.0.0.1",server.getLocalPort()),media,3000);
+                    throw new AssertionError("plaintext HTTPS proxy accepted");
+                } catch (IOException expected) {
+                    require(firstByte.get(4,TimeUnit.SECONDS)==0x16); // TLS ClientHello, not CONNECT
+                }
+            } finally { worker.shutdownNow(); }
+        }
         System.out.println("Gateway auth, tunnel and failover: PASS");
     }
 }
