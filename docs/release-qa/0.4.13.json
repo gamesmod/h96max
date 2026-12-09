@@ -1,0 +1,42 @@
+{
+  "version": "0.4.13",
+  "reviewed_at_utc": "2026-12-09T09:18:04Z",
+  "source_commit": "85185bfaf535305033b5dadd746973ab6f038e53",
+  "candidate": {
+    "repository_ci_run_id": 48265970818,
+    "repository_ci": "pass_tests_and_sanitized_log_analysis",
+    "tube_actions_run_id": 48265970781,
+    "tube_actions_url": "https://github.com/gamesmod/h96max/actions/runs/48265970781",
+    "tube_artifact_id": 16264739026,
+    "tube_artifact_name": "panadonik-tube-signed-unaccepted",
+    "tube_artifact_digest": "sha256:525caa93b57f9e7db76ef292746674fedc61a20fdfb96903f198a9b4bc105932",
+    "tube_artifact_expires_at_utc": "2026-12-12T09:03:51Z",
+    "tube_candidate_signed": "pass_in_actions",
+    "current_head_ota": "not_built",
+    "previous_ota_source_commit": "9822790d585f21262eaa588e86ef299e9aadd042",
+    "previous_ota_sha256": "39882daa56d5e247438c2addfb44920057801f53af2d1b5bbbc191463673055e",
+    "previous_ota_valid_for_current_source": false
+  },
+  "host_checks": {
+    "python_unittest": {"status": "pass", "count": 7},
+    "java_proxy_tests": "pass_in_actions",
+    "tube_arm_source_build": "pass_in_actions",
+    "tube_apk_signature_and_checksum": "pass_in_actions",
+    "local_java_tests": "not_run_javac_unavailable",
+    "local_full_image_build": "not_run_android_sdk_unavailable"
+  },
+  "checks": {
+    "hardware_device_available": "not_detected_by_adb",
+    "installed_artifact_identity": "pending",
+    "cold_boot_and_remote": "pending",
+    "anonymous_playback_720p_30min": "pending",
+    "playback_1080p_and_seek": "pending",
+    "route_failover_and_recovery": "pending",
+    "network_change_and_reboot": "pending",
+    "iptv_and_torrserve_regression": "pending",
+    "controlled_network_capture": "pending",
+    "security_review": "pending"
+  },
+  "release_gate": "blocked_current_head_ota_hardware_acceptance_and_security_review_pending",
+  "published": false
+}
