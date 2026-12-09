@@ -46,7 +46,7 @@
   },
   "tube_route_candidate_2026_12_09": {
     "source_branch": "task/tube-byedpi-route-20261209",
-    "source_head_at_build": "pending_commit",
+    "source_head_at_build": "fc80cf852f50c8629a127aba1840002b74c8daec",
     "version_name": "32.63-cn-20261008-r101-panadonik.4",
     "version_code": 2557,
     "byedpi_source_sha": "7efde1b1296eaaa187b70e951894dde17527489c",
