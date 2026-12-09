@@ -85,13 +85,18 @@ public final class Gateway implements Closeable {
     }
 
     static Socket connect(Socket socket, Upstream upstream, String host, int timeout) throws IOException {
+        return connect(socket, upstream, host, timeout, (SSLSocketFactory) SSLSocketFactory.getDefault());
+    }
+
+    static Socket connect(Socket socket, Upstream upstream, String host, int timeout,
+                          SSLSocketFactory tlsFactory) throws IOException {
         Socket tunnel = socket;
         try{
             if (!permitted(host)) throw new IOException("destination denied");
             socket.connect(new InetSocketAddress(upstream.ip,upstream.port),timeout);
             socket.setSoTimeout(timeout);
             if(upstream.protocol.equals("https")) {
-                SSLSocket tls=(SSLSocket)((SSLSocketFactory)SSLSocketFactory.getDefault())
+                SSLSocket tls=(SSLSocket)tlsFactory
                         .createSocket(socket,upstream.ip,upstream.port,true);
                 tunnel=tls;
                 tls.setSoTimeout(timeout);
