@@ -105,7 +105,7 @@ final class ProxyChecker {
                     if (count < 0) break;
                     total += count;
                 }
-                double mbps = total * 8000.0 / Math.max(1, System.nanoTime() - bodyStart);
+                double mbps = MediaSample.megabitsPerSecond(total, start, System.nanoTime());
                 return new Result(total != length || !MediaSample.hasMediaPayload(body)
                         ? "CDN_BLOCKED" : mbps < min ? "SLOW" : "WORKING", mbps, latency);
             }

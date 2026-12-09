@@ -78,9 +78,9 @@ final class ProxyChecker {
 
     private static Result sample(Gateway.Upstream proxy, String media, int connect, int timeout, double minimum)
             throws IOException {
+        long start = System.nanoTime();
         try (Response response = open(proxy, new URL(media), "GET",
                 "Range: bytes=0-" + (MEDIA_BYTES - 1) + "\r\n", connect, timeout)) {
-            long start = System.nanoTime();
             Matcher range = MEDIA_RANGE.matcher(response.header("content-range"));
             String type = response.header("content-type");
             if (response.status != 206 || !range.matches() || !type.startsWith("video/")) {
@@ -91,7 +91,7 @@ final class ProxyChecker {
                 return new Result("CDN_BLOCKED", 0, response.latency);
             }
             byte[] body = response.body(MEDIA_BYTES);
-            double mbps = body.length * 8000.0 / Math.max(1, System.nanoTime() - start);
+            double mbps = MediaSample.megabitsPerSecond(body.length, start, System.nanoTime());
             return new Result(body.length != MEDIA_BYTES || !mediaPrefix(body) ? "CDN_BLOCKED"
                 : mbps < minimum ? "SLOW" : "WORKING", mbps, response.latency);
         }

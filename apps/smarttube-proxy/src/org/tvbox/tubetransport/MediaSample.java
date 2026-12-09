@@ -6,6 +6,12 @@ import java.net.URL;
 public final class MediaSample {
     private MediaSample() {}
 
+    /** Effective throughput includes route setup, TLS, time to first byte, and body transfer. */
+    public static double megabitsPerSecond(long bytes, long startedAtNanos, long finishedAtNanos) {
+        if (bytes <= 0 || finishedAtNanos <= startedAtNanos) return 0;
+        return bytes * 8000.0 / (finishedAtNanos - startedAtNanos);
+    }
+
     public static boolean validUrl(String value) {
         try {
             URL url = new URL(value);
