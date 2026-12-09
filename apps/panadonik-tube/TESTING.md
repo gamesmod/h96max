@@ -2,10 +2,19 @@
 
 ## Автоматические проверки
 
-- Из `apps/panadonik-tube` выполните `python3 -B -m unittest -v`. Команды JVM из workflow `panadonik-tube.yml` проверяют пул, ротацию, TTL, cooldown, CONNECT и SOCKS, TLS-рукопожатие HTTPS-прокси с валидным сертификатом, отказ при неверном hostname и отсутствие открытого CONNECT, валидацию URL, принятие корректного диапазона и отбрасывание пустого контейнера.
-- Выполните `bash build.sh` с JDK 17, SDK 34, Build Tools 30.0.3 и NDK 21.0.6113669. Релизный контур проверяет ABI, manifest, пакет, checksum и штатную подпись.
+- Из `apps/panadonik-tube` выполните `python3 -B -m unittest -v`. Команды JVM из workflow `panadonik-tube.yml` проверяют пул, ротацию, TTL, cooldown, CONNECT и SOCKS, TLS-рукопожатие HTTPS-прокси с валидным сертификатом, отказ при неверном hostname и отсутствии открытого CONNECT, валидацию URL, принятие корректного диапазона, отбрасывание пустого контейнера и учёт задержки до заголовков в эффективной скорости.
+- Выполните `bash build.sh` с JDK 17, SDK 34, Build Tools 30.0.3 и NDK 21.0.6113669. Скрипт проверяет ABI, manifest, package ID и checksum и выдаёт неподписанные APK. `bash sign.sh` — отдельный шаг для прежнего ключа; unsigned candidates не устанавливать.
 - Для standalone выполните `apps/smarttube-proxy/test-java.sh` с Android SDK 32 и `python3 -m unittest` из его каталога. `proxy_check.py --sources-only` проверяет загрузку и нормализацию списков, а проверка маршрутов CLI с разрешённым публичным видео измеряет отдельно запросы YouTube и трафик CDN.
 - Экспериментальный ARM-код собирается командой `ANDROID_NDK_HOME=/path/to/ndk bash experiments/build-byedpi.sh /path/to/new-output` из каталога Tube. SHA исходников и контрольные суммы записываются рядом с результатом.
+
+## Локальный unsigned кандидат Tube `.3` (2026-12-09)
+
+- Исходники: commit `ebae3cb959b71c91650851cc73c5d0fc2c7b1613`; SmartTube-CN закреплён на `f8d3c09659ecf66b7a3d52ba533bf5f2c00af2cc`.
+- Python: 7/7. JVM: ProxyPool, Gateway/TLS, MediaSample и Range-проба с искусственной задержкой заголовков прошли. Отдельный SmartTube Proxy Manager: Java-тесты и Python 10/10 прошли.
+- `bash build.sh`: `BUILD SUCCESSFUL`; `aapt` подтвердил package `org.tvbox.panadoniktube`, versionCode `2556`, versionName `32.63-cn-20261008-r101-panadonik.3`, API 34 и отдельные ARMv7/ARM64 APK.
+- `PanadonikTube-arm64-v8a-unsigned.apk` — 23 074 944 байта, SHA-256 `71fa6962da8c6eae08537b5f1b37abfb8e7a9d9212d6a45dc632778e70242f03`.
+- `PanadonikTube-armeabi-v7a-unsigned.apk` — 21 853 392 байта, SHA-256 `a6257f9b348fa7c10423f8e8a22aa2556196c64a1c705f977c1414a62cf4a25c`.
+- APK неподписаны и не устанавливались. На живой H96 Max, в российской сети и через внешние маршруты этот кандидат не проверялся; доступность YouTube и устойчивое видео не подтверждены. Перед выпуском выполнить аппаратный сценарий ниже и отдельный контроль подписи прежним сертификатом.
 
 ## H96 Max в российской сети
 

@@ -38,7 +38,7 @@ public final class MediaProbeIntegrationTest {
         return context;
     }
 
-    private static void respond(SSLContext context, ServerSocket listener, boolean good) throws Exception {
+    private static void respond(SSLContext context, ServerSocket listener, boolean good, long headerDelayMillis) throws Exception {
         try (Socket client = listener.accept()) {
             client.setSoTimeout(TIMEOUT);
             require(Gateway.line(client.getInputStream()).equals("CONNECT " + CDN + ":443 HTTP/1.1"));
@@ -54,6 +54,7 @@ public final class MediaProbeIntegrationTest {
                     range |= line.equals("Range: bytes=0-262143");
                 }
                 require(range);
+                if (headerDelayMillis > 0) Thread.sleep(headerDelayMillis);
                 if (!good) {
                     Gateway.write(tls.getOutputStream(), "HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n");
                     return;
@@ -72,8 +73,8 @@ public final class MediaProbeIntegrationTest {
         try (ServerSocket listener = new ServerSocket(0, 2, InetAddress.getLoopbackAddress())) {
             listener.setSoTimeout(2 * TIMEOUT);
             Future<?> checks = workers.submit(() -> {
-                respond(context, listener, true);
-                respond(context, listener, secondPasses);
+                respond(context, listener, true, 0);
+                respond(context, listener, secondPasses, 0);
                 return null;
             });
             Gateway.Upstream route = Gateway.Upstream.forTest("http", "127.0.0.1", listener.getLocalPort());
@@ -85,12 +86,31 @@ public final class MediaProbeIntegrationTest {
         }
     }
 
+    private static void delayedHeadersCountAgainstThroughput(SSLContext context) throws Exception {
+        ExecutorService workers = Executors.newSingleThreadExecutor();
+        try (ServerSocket listener = new ServerSocket(0, 1, InetAddress.getLoopbackAddress())) {
+            listener.setSoTimeout(TIMEOUT);
+            Future<?> checks = workers.submit(() -> {
+                respond(context, listener, true, 1800);
+                return null;
+            });
+            Gateway.Upstream route = Gateway.Upstream.forTest("http", "127.0.0.1", listener.getLocalPort());
+            ProxyChecker.Result result = ProxyChecker.check(route, MEDIA_URL, TIMEOUT, 1.5);
+            checks.get(TIMEOUT, TimeUnit.MILLISECONDS);
+            require(result.status.equals("SLOW"));
+            require(result.mbps < 1.5);
+        } finally {
+            workers.shutdownNow();
+        }
+    }
+
     public static void main(String[] args) throws Exception {
         System.setProperty("javax.net.ssl.trustStore", args[0]);
         System.setProperty("javax.net.ssl.trustStorePassword", "test-only");
         SSLContext context = fixtureServer(args[0]);
         probe(context, true);
         probe(context, false);
-        System.out.println("CONNECT, trusted TLS, video range and failed second probe: PASS");
+        delayedHeadersCountAgainstThroughput(context);
+        System.out.println("CONNECT, trusted TLS, video range, failed second probe and effective throughput: PASS");
     }
 }

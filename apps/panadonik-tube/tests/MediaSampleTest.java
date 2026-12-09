@@ -11,6 +11,9 @@ public final class MediaSampleTest {
     }
 
     public static void main(String[] args) {
+        check(Math.abs(MediaSample.megabitsPerSecond(1_000_000, 10, 1_000_000_010) - 8.0) < 0.001,
+                "throughput uses the full elapsed request time");
+        check(MediaSample.megabitsPerSecond(1_000_000, 10, 10) == 0, "zero-duration sample is unusable");
         check(MediaSample.validUrl("https://r1.googlevideo.com/videoplayback?id=fixture"), "valid CDN URL");
         for (String url : new String[]{
                 "http://r1.googlevideo.com/videoplayback?id=fixture",
