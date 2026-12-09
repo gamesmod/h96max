@@ -2,7 +2,7 @@
 
 ## Автоматические проверки
 
-- Из `apps/panadonik-tube` выполните `python3 -B -m unittest -v`. Команды JVM из workflow `panadonik-tube.yml` проверяют пул, ротацию, TTL, cooldown, CONNECT и SOCKS, валидацию URL, принятие корректного диапазона и отбрасывание пустого контейнера.
+- Из `apps/panadonik-tube` выполните `python3 -B -m unittest -v`. Команды JVM из workflow `panadonik-tube.yml` проверяют пул, ротацию, TTL, cooldown, CONNECT и SOCKS, TLS-рукопожатие HTTPS-прокси с валидным сертификатом, отказ при неверном hostname и отсутствие открытого CONNECT, валидацию URL, принятие корректного диапазона и отбрасывание пустого контейнера.
 - Выполните `bash build.sh` с JDK 17, SDK 34, Build Tools 30.0.3 и NDK 21.0.6113669. Релизный контур проверяет ABI, manifest, пакет, checksum и штатную подпись.
 - Для standalone выполните `apps/smarttube-proxy/test-java.sh` с Android SDK 32 и `python3 -m unittest` из его каталога. `proxy_check.py --sources-only` проверяет загрузку и нормализацию списков, а проверка маршрутов CLI с разрешённым публичным видео измеряет отдельно запросы YouTube и трафик CDN.
 - Экспериментальный ARM-код собирается командой `ANDROID_NDK_HOME=/path/to/ndk bash experiments/build-byedpi.sh /path/to/new-output` из каталога Tube. SHA исходников и контрольные суммы записываются рядом с результатом.

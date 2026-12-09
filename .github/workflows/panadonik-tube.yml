@@ -33,10 +33,13 @@ jobs:
           mkdir -p /tmp/panadonik-test
           javac --release 8 -d /tmp/panadonik-test overlay/Gateway.java overlay/ProxyPool.java overlay/ProxyChecker.java ../smarttube-proxy/src/org/tvbox/tubetransport/MediaSample.java tests/*.java
           java -cp /tmp/panadonik-test org.tvbox.panadonikproxy.ProxyPoolTest
-          java -cp /tmp/panadonik-test org.tvbox.panadonikproxy.GatewayIntegrationTest
-          java -cp /tmp/panadonik-test org.tvbox.panadonikproxy.MediaSampleTest
           keytool -genkeypair -alias fixture -keyalg RSA -keysize 2048 -validity 2 -dname CN=fixture.googlevideo.com \
-            -ext SAN=dns:fixture.googlevideo.com -storetype PKCS12 -keystore /tmp/panadonik-test/fixture.p12 -storepass test-only
+            -ext SAN=dns:fixture.googlevideo.com,ip:127.0.0.1 -storetype PKCS12 -keystore /tmp/panadonik-test/fixture.p12 -storepass test-only -noprompt
+          keytool -genkeypair -alias mismatch -keyalg RSA -keysize 2048 -validity 2 -dname CN=fixture.googlevideo.com \
+            -ext SAN=dns:fixture.googlevideo.com -storetype PKCS12 -keystore /tmp/panadonik-test/mismatch.p12 -storepass test-only -noprompt
+          java -cp /tmp/panadonik-test org.tvbox.panadonikproxy.GatewayIntegrationTest \
+            /tmp/panadonik-test/fixture.p12 /tmp/panadonik-test/mismatch.p12
+          java -cp /tmp/panadonik-test org.tvbox.panadonikproxy.MediaSampleTest
           java -cp /tmp/panadonik-test org.tvbox.panadonikproxy.MediaProbeIntegrationTest /tmp/panadonik-test/fixture.p12
       - uses: android-actions/setup-android@v3
         with:
