@@ -1,20 +1,31 @@
 {
   "version": "0.4.13",
-  "reviewed_at_utc": "2026-12-09T10:17:20Z",
-  "source_commit": "3b7ec6042ab3c3f58a97fbdc9a07999134a0b744",
+  "reviewed_at_utc": "2026-12-09T10:40:48Z",
+  "source_commit": "0c2945100a4e2c62e4f62dc4107234a2ee4645d5",
   "candidate": {
-    "repository_ci_run_id": 48276729818,
+    "repository_ci_run_id": 48280214286,
     "repository_ci": "pass_tests_and_sanitized_log_analysis",
     "smarttube_proxy_run_id": 48276729560,
     "smarttube_proxy": "pass",
-    "tube_actions_run_id": 48276729692,
-    "tube_actions_url": "https://github.com/gamesmod/h96max/actions/runs/48276729692",
-    "tube_artifact_id": 16270174345,
+    "tube_actions_run_id": 48280214359,
+    "tube_actions_url": "https://github.com/gamesmod/h96max/actions/runs/48280214359",
+    "tube_artifact_id": 16271489364,
     "tube_artifact_name": "panadonik-tube-signed-unaccepted",
-    "tube_artifact_digest": "sha256:00125db67ff3f3de91995ec7afc3269334ba688dc213ecb52769c1e8d5809008",
-    "tube_artifact_expires_at_utc": "2026-12-12T10:05:12Z",
+    "tube_artifact_digest": "sha256:1a4e0e526655fc1d795e6581099c5b7100faf4a9dc9cd1c5a474f088aef72bcd",
+    "tube_artifact_expires_at_utc": "2026-12-12T10:25:47Z",
     "tube_candidate_signed": "pass_in_actions",
-    "current_head_ota": "not_built",
+    "tube_artifact_source_commit": "0c2945100a4e2c62e4f62dc4107234a2ee4645d5",
+    "ota_actions_run_id": 48280237825,
+    "ota_actions_url": "https://github.com/gamesmod/h96max/actions/runs/48280237825",
+    "ota_source_commit": "0c2945100a4e2c62e4f62dc4107234a2ee4645d5",
+    "ota_artifact_id": 16272926479,
+    "ota_artifact_name": "panadonik-candidate-0c2945100a4e2c62e4f62dc4107234a2ee4645d5",
+    "ota_artifact_digest": "sha256:23ae7b44d08f3d11d59cacd414169b32c80029c7ff57fd15bbbcd1294e0e8a60",
+    "ota_artifact_size_bytes": 1811822648,
+    "ota_artifact_expires_at_utc": "2026-12-12T10:37:03Z",
+    "ota_candidate_build": "pass_signed_in_actions_not_installed",
+    "current_head_ota": "candidate_artifact_for_source_commit_not_installed",
+    "ota_individual_sha256": "included_in_latest_emmc_metadata_not_recorded_here",
     "previous_ota_source_commit": "9822790d585f21262eaa588e86ef299e9aadd042",
     "previous_ota_sha256": "39882daa56d5e247438c2addfb44920057801f53af2d1b5bbbc191463673055e",
     "previous_ota_valid_for_current_source": false
@@ -27,7 +38,8 @@
     "local_java_tests": "pass",
     "local_apk_build": "blocked_missing_platforms_android_34",
     "action_apk_build": "pass_both_arm_abis",
-    "local_full_image_build": "not_run_android_sdk_unavailable"
+    "local_full_image_build": "not_run_android_sdk_unavailable",
+    "action_full_image_and_ota_build": "pass"
   },
   "checks": {
     "hardware_device_available": "not_checked_in_this_audit_prior_record_not_detected",
@@ -41,6 +53,6 @@
     "controlled_network_capture": "pending",
     "security_review": "pending"
   },
-  "release_gate": "blocked_current_head_ota_hardware_acceptance_and_security_review_pending",
+  "release_gate": "blocked_hardware_acceptance_and_security_review_pending",
   "published": false
 }
