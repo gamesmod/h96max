@@ -36,3 +36,12 @@
 ## Проверка альтернативного инстанса
 
 Для инстанса, разрешающего автоматические запросы, запустите `python3 experiments/instance_check.py invidious --api-origin https://api.example.org --media-origin https://media.example.org --video-id VIDEO_ID --operator-allows-automated-probes`. Для Piped укажите `piped`. Утилита проверяет API, запрос поиска, метаданные и до двух видеодиапазонов на явно разрешённом медиахосте. Она выводит этап отказа и измерения без адресов и медиассылок. Поля наличия DASH/HLS показывают только то, что объявил API. Автоматического запуска из APK нет.
+
+## Локальная проверка master `c24227087e921bb2a3e223f38e0cc2f8cb430b58` (2026-12-09)
+
+- Tube Python: 7/7; JVM `ProxyPoolTest`, `GatewayIntegrationTest`, `MediaSampleTest`, `MediaProbeIntegrationTest`: все прошли. Проверки используют локальные фикстуры и не обращаются к публичным прокси.
+- SmartTube Proxy Manager Python: 10/10. Проверка standalone Java APK не запускалась.
+- `ANDROID_HOME=/home/dsadm/worktrees/tube-sdk.zVXeJH bash apps/panadonik-tube/build.sh`: `BUILD SUCCESSFUL`; встроенный verifier подтвердил package `org.tvbox.panadoniktube`, versionCode `2556`, versionName `32.63-cn-20261008-r101-panadonik.3` и раздельные ABI. SmartTube-CN закреплён на `f8d3c09659ecf66b7a3d52ba533bf5f2c00af2cc`; submodules — в `out/SUBMODULES.txt`.
+- ARM64 unsigned APK: 23 074 948 байт, SHA-256 `5879afc078e7a3e32077ea6cb6c128ef2c970b97749620799fc4290131972432`. ARMv7 unsigned APK: 21 853 396 байт, SHA-256 `8c1710125127148da3be10ac99a8caa1c22bcf526d641de09d86f1d5d124e898`.
+- APK неподписаны и не установлены. `adb devices -l` не обнаружил устройство. Нет подтверждения доступа из РФ, 720p/1080p playback, автоматического выбора и восстановления маршрута, нагрузки на H96 Max, IPTV/TorrServe или сетевого анализа на приставке. Эти результаты подтверждают только локальные тесты и сборку исходников master.
+- Отдельный скрипт эксперимента собрал ByeDPI из SHA `7efde1b1296eaaa187b70e951894dde17527489c` тем же NDK r21: ARMv7 ELF Android 24 SHA-256 `a71da4177358e869a49b7c7541328e1b662899ae6995b34822585e56027cc7e9`; ARM64 ELF Android 24 SHA-256 `7ccff6a36cbee622ac8a30a1c15ab91d8de1366909ccce031d59ab180daa3cbc`. Сборка выдала предупреждения компилятора в upstream C-коде. Бинарники находятся в `/tmp/panadonik-byedpi-20261209`, не включены в APK и не запускались на Android; это не подтверждает работу процесса без root или медиамаршрута.
