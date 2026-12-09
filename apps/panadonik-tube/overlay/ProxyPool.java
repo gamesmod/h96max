@@ -7,7 +7,9 @@ final class ProxyPool {
     private static final class Entry {
         final Gateway.Upstream proxy; final long until, latency; final int successes; final double mbps;
         Entry(Gateway.Upstream p,long now,long ms,int ok,double speed){proxy=p;until=now+TTL;latency=ms;successes=ok;mbps=speed;}
-        long score(){return successes*1000L+(long)(Math.min(25,mbps)*100)-latency-(proxy.protocol.equals("http")||proxy.protocol.equals("https")?100:0);}
+        long score(){return proxy.protocol.equals("dpi") ? Long.MAX_VALUE - latency
+                : successes*1000L+(long)(Math.min(25,mbps)*100)-latency
+                -(proxy.protocol.equals("http")||proxy.protocol.equals("https")?100:0);}
     }
     private final Map<String,Entry> good=new HashMap<>();
     private final Map<String,Long> blocked=new HashMap<>();
@@ -26,7 +28,8 @@ final class ProxyPool {
     synchronized Gateway.Upstream choose(long now){
         good.values().removeIf(e->e.until<=now);
         blocked.values().removeIf(t->t<=now);
-        if(active!=null && good.containsKey(active.toString()))return active;
+        Entry current=active==null?null:good.get(active.toString());
+        if(current!=null){active=current.proxy;return active;}
         active=null;
         Entry best=null;
         for(Entry e:good.values())
@@ -41,6 +44,12 @@ final class ProxyPool {
         return choose(now);
     }
     synchronized int size(long now){good.values().removeIf(e->e.until<=now);return good.size();}
+    synchronized boolean contains(Gateway.Upstream route,long now){
+        Entry entry=good.get(route.toString());
+        if(entry==null)return false;
+        if(entry.until<=now){good.remove(route.toString());return false;}
+        return entry.proxy==route;
+    }
     synchronized List<Gateway.Upstream> candidates(long now){
         size(now);List<Gateway.Upstream> r=new ArrayList<>();
         for(Entry e:good.values())r.add(e.proxy);return r;

@@ -31,7 +31,10 @@
     "previous_ota_valid_for_current_source": false
   },
   "host_checks": {
-    "python_unittest": {"status": "pass", "count": 7},
+    "python_unittest": {
+      "status": "pass",
+      "count": 7
+    },
     "java_proxy_tests": "pass_in_actions",
     "tube_arm_source_build": "pass_in_actions",
     "tube_apk_signature_and_checksum": "pass_in_actions",
@@ -40,6 +43,28 @@
     "action_apk_build": "pass_both_arm_abis",
     "local_full_image_build": "not_run_android_sdk_unavailable",
     "action_full_image_and_ota_build": "pass"
+  },
+  "tube_route_candidate_2026_12_09": {
+    "source_branch": "task/tube-byedpi-route-20261209",
+    "source_head_at_build": "fc80cf852f50c8629a127aba1840002b74c8daec",
+    "version_name": "32.63-cn-20261008-r101-panadonik.4",
+    "version_code": 2557,
+    "byedpi_source_sha": "7efde1b1296eaaa187b70e951894dde17527489c",
+    "byedpi_license": "MIT",
+    "host_auth_test": "pass",
+    "armv7_build_and_checksum": "pass",
+    "arm64_build_and_checksum": "pass",
+    "apk_asset_verification": "pass",
+    "apk_source_build": "pass_unsigned",
+    "arm64_apk_sha256": "884f5d92972e04ec6ef86e878760c9be9209ce429ef0a2bc3fa9192291d04cc5",
+    "armv7_apk_sha256": "b857a2c191aa70f8eb9fbcac5a770205be22433bb5b7cf980377b4465ad400f7",
+    "installed_on_device": false,
+    "device_logs_and_pcap": "not_available_no_adb_device",
+    "selinux_executable_check": "pending_hardware",
+    "live_media_and_playback": "pending_hardware",
+    "release_eligible": false,
+    "process_stop_on_route_reset": "implemented_code_pending_hardware_verification",
+    "stop_on_player_release": "pending_hardware_and_lifecycle_review"
   },
   "checks": {
     "hardware_device_available": "not_checked_in_this_audit_prior_record_not_detected",

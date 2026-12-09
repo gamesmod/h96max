@@ -13,6 +13,7 @@ import javax.net.ssl.SSLSocketFactory;
 /** CONNECT only; TLS is end-to-end. New tunnels use new upstream; existing tunnels are not migrated. */
 public final class Gateway implements Closeable {
     public static final int PORT = 18765;
+    static final int DPI_PORT = 18764;
     private final boolean mediaOnly;
 
     public Gateway() { this(false); }
@@ -27,16 +28,42 @@ public final class Gateway implements Closeable {
     public static final class Upstream {
         public final String protocol, ip;
         public final int port;
+        final int dpiProfile;
+        final String socksUser, socksPass;
         public Upstream(String protocol, String ip, int port) {
-            this(protocol,ip,port,false);
+            this(protocol, ip, port, false, false, -1, null, null);
         }
-        private Upstream(String protocol,String ip,int port,boolean testLoopback){
-            if (!(protocol.equals("http") || protocol.equals("https") || protocol.equals("socks4") || protocol.equals("socks5")) || (!publicV4(ip)&&!(testLoopback&&ip.equals("127.0.0.1"))) || port < 1 || port > 65535)
+        private Upstream(String protocol, String ip, int port, boolean testLoopback, boolean testDpiPort,
+                         int dpiProfile, String socksUser, String socksPass) {
+            boolean localDpi = protocol.equals("dpi") && testLoopback && ip.equals("127.0.0.1")
+                    && (port == DPI_PORT || testDpiPort)
+                    && dpiProfile >= 0 && dpiProfile < DpiProfiles.COUNT
+                    && socksUser != null && !socksUser.isEmpty() && socksPass != null && !socksPass.isEmpty();
+            if (!(protocol.equals("http") || protocol.equals("https") || protocol.equals("socks4")
+                    || protocol.equals("socks5") || localDpi)
+                    || (!publicV4(ip) && !(testLoopback && ip.equals("127.0.0.1")))
+                    || port < 1 || port > 65535)
                 throw new IllegalArgumentException("Invalid upstream");
-            this.protocol=protocol; this.ip=ip; this.port=port;
+            this.protocol = protocol;
+            this.ip = ip;
+            this.port = port;
+            this.dpiProfile = dpiProfile;
+            this.socksUser = socksUser;
+            this.socksPass = socksPass;
         }
-        static Upstream forTest(String protocol,String ip,int port){return new Upstream(protocol,ip,port,true);}
-        @Override public String toString() { return protocol+"://"+ip+":"+port; }
+        static Upstream forTest(String protocol, String ip, int port) {
+            return new Upstream(protocol, ip, port, true, false, -1, null, null);
+        }
+        static Upstream forLocalDpi(int port, int profile, String user, String pass) {
+            return new Upstream("dpi", "127.0.0.1", port, true, false, profile, user, pass);
+        }
+        static Upstream forTestDpi(int port, int profile, String user, String pass) {
+            return new Upstream("dpi", "127.0.0.1", port, true, true, profile, user, pass);
+        }
+        @Override public String toString() {
+            return protocol.equals("dpi") ? "dpi://127.0.0.1:" + port + "/profile-" + dpiProfile
+                    : protocol + "://" + ip + ":" + port;
+        }
     }
     // Intentionally IPv4 only; never resolve source-provided hostnames or private IPs.
     public static boolean publicV4(String ip) {
@@ -110,9 +137,19 @@ public final class Gateway implements Closeable {
                 write(out,"CONNECT "+host+":443 HTTP/1.1\r\nHost: "+host+":443\r\n\r\n");
                 if(!line(in).matches("HTTP/1\\.[01] 200(?: .*)?"))throw new IOException("CONNECT rejected");
                 headers(in);
-            }else if(upstream.protocol.equals("socks5")){
-                out.write(new byte[]{5,1,0});out.flush();
-                if(byteOf(in)!=5||byteOf(in)!=0)throw new IOException("SOCKS authentication rejected");
+            }else if(upstream.protocol.equals("socks5") || upstream.protocol.equals("dpi")){
+                boolean authenticated = upstream.protocol.equals("dpi");
+                out.write(authenticated ? new byte[]{5,1,2} : new byte[]{5,1,0});out.flush();
+                if(byteOf(in)!=5||byteOf(in)!=(authenticated ? 2 : 0))
+                    throw new IOException("SOCKS authentication rejected");
+                if (authenticated) {
+                    byte[] user = upstream.socksUser.getBytes(StandardCharsets.US_ASCII);
+                    byte[] pass = upstream.socksPass.getBytes(StandardCharsets.US_ASCII);
+                    if (user.length > 255 || pass.length > 255) throw new IOException("SOCKS credential length");
+                    out.write(new byte[]{1, (byte) user.length});out.write(user);
+                    out.write((byte) pass.length);out.write(pass);out.flush();
+                    if (byteOf(in) != 1 || byteOf(in) != 0) throw new IOException("SOCKS credentials rejected");
+                }
                 byte[] name=host.getBytes(StandardCharsets.US_ASCII);
                 out.write(new byte[]{5,1,0,3,(byte)name.length});out.write(name);out.write(new byte[]{1,(byte)187});out.flush();
                 if(byteOf(in)!=5||byteOf(in)!=0||byteOf(in)!=0)throw new IOException("SOCKS connect rejected");

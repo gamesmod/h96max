@@ -3,6 +3,7 @@
 import argparse
 import json
 from pathlib import Path
+import shutil
 import subprocess
 
 BASE = "common/src/main/java/com/liskovsoft/smartyoutubetv2/common/"
@@ -21,14 +22,15 @@ def transform(path, text):
         # AGP rejects ndk.abiFilters and splits.abi together.
         text = text.replace("abiFilters 'armeabi-v7a', 'arm64-v8a'", "// ARM ABI selected by splits")
         text = replace_once(text, 'def project = "SmartTube"', 'def project = "PanadonikTube"')
-        text = replace_once(text, 'versionName "32.63-cn-20261008-r101"', 'versionName "32.63-cn-20261008-r101-panadonik.3"')
-        text = replace_once(text, "versionCode 2554", "versionCode 2556")
+        text = replace_once(text, 'versionName "32.63-cn-20261008-r101"', 'versionName "32.63-cn-20261008-r101-panadonik.4"')
+        text = replace_once(text, "versionCode 2554", "versionCode 2557")
         # F-Droid build does not use these plugins. Keep other flavors declared for Gradle variant matching.
         text = replace_once(text, "        classpath 'com.google.gms:google-services:4.3.15'", "")
         text = replace_once(text, "        classpath 'com.google.firebase:firebase-crashlytics-gradle:2.7.1'", "")
         start = text.index('// The first letter of the flavor name is uppercase') if '// The first letter of the flavor name is uppercase' in text else text.index('// The first letter of the flavor name must be in uppercase')
         end = text.index('\nandroid {', start)
         text = text[:start] + '// Panadonik: no Google Services / Crashlytics build plugins.\n' + text[end:]
+        text = replace_once(text, "\nandroid {", "\nandroid {\n    packagingOptions { doNotStrip '**/libciadpi.so'; jniLibs { useLegacyPackaging true } }")
         return text
     if path == "smarttubetv/src/stfdroid/res/values/strings.xml":
         if text.count("SmartTube F-Droid") != 2:
@@ -198,7 +200,7 @@ def route_sources():
     return configured + [source for source in extended if source["id"] not in configured_publishers]
 
 
-def apply(root):
+def apply(root, byedpi_bin_dir=None):
     root = root.resolve()
     sha = subprocess.check_output(["git", "-C", str(root), "rev-parse", "HEAD"], text=True).strip()
     if sha != LOCK["commit"]:
@@ -231,9 +233,24 @@ def apply(root):
     assets = root / "smarttubetv/src/main/assets"
     assets.mkdir(parents=True, exist_ok=True)
     (assets / "sources.json").write_text(json.dumps(route_sources(), indent=2) + "\n")
+    if byedpi_bin_dir is not None:
+        byedpi_bin_dir = byedpi_bin_dir.resolve()
+        for abi in LOCK["abis"]:
+            binary = byedpi_bin_dir / abi / "ciadpi"
+            if not binary.is_file():
+                raise ValueError("Missing pinned ByeDPI binary for " + abi)
+            target = root / "smarttubetv/src/main/jniLibs" / abi / "libciadpi.so"
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(binary, target)
+        metadata = assets / "byedpi"
+        metadata.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(byedpi_bin_dir / "LICENSE", metadata / "LICENSE")
+        (metadata / "source-sha.txt").write_text(LOCK["byedpi"]["commit"] + "\n")
     print("Патчи применены:", len(changes))
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("source", type=Path)
-    apply(parser.parse_args().source)
+    parser.add_argument("--byedpi-bin-dir", type=Path)
+    arguments = parser.parse_args()
+    apply(arguments.source, arguments.byedpi_bin_dir)
