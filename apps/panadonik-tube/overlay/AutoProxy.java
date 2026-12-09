@@ -23,6 +23,7 @@ public final class AutoProxy {
     private static final double MIN_MBPS = 5;
     private static final ProxyPool pool = new ProxyPool();
     private static final Gateway gateway = new Gateway(true);
+    private static final ByeDpiProcess dpi = new ByeDpiProcess();
     private static final ScheduledExecutorService clock = Executors.newSingleThreadScheduledExecutor();
     private static final ExecutorService discovery = Executors.newSingleThreadExecutor();
     private static final ExecutorService workers = Executors.newFixedThreadPool(PARALLEL);
@@ -44,6 +45,7 @@ public final class AutoProxy {
     private static final List<Gateway.Upstream> pending = new ArrayList<>();
     private static boolean discovering;
     private static int cursor;
+    private static int nextDpiProfile;
 
     private static long now() { return SystemClock.elapsedRealtime(); }
 
@@ -53,7 +55,8 @@ public final class AutoProxy {
 
     public static synchronized String status(Context ctx) {
         Gateway.Upstream current = pool.current();
-        String route = current != null && backupRequested && enabled() ? current.protocol : "прямой";
+        String route = current == null || !backupRequested || !enabled() ? "прямой"
+                : current.protocol.equals("dpi") ? "ByeDPI" : current.protocol;
         return String.format(java.util.Locale.ROOT, "%s · резерв: %d · последняя проба: %s", route,
                 pool.size(now()), measuredAt == 0 ? "—" : String.format(java.util.Locale.ROOT,
                         "%.1f Мбит/с, %d с назад", speed, (now() - measuredAt) / 1000));
@@ -62,6 +65,7 @@ public final class AutoProxy {
     public static synchronized void setEnabled(Context ctx, boolean value) {
         new ProxyState(ctx).setEnabled(value);
         if (!value) {
+            dpi.stop();
             resetPlayback();
         }
     }
@@ -103,11 +107,17 @@ public final class AutoProxy {
         if ((lost && !isCurrentNetwork) || (!lost && isCurrentNetwork)) return;
         defaultNetwork = lost ? null : network;
         networkDown = lost;
+        dpi.stop();
+        state.setDpiProfile(-1);
+        nextDpiProfile = 0;
         resetPlayback();
         refreshRequested = true;
     }
 
     public static synchronized void resetPlayback() {
+        dpi.stop();
+        state.setDpiProfile(-1);
+        nextDpiProfile = 0;
         backupRequested = false;
         sample = null;
         lastUsedBackup = null;
@@ -177,6 +187,9 @@ public final class AutoProxy {
             if (!enabled() || networkDown || sample == null) return;
             if (time - sampleAt >= SAMPLE_AGE) {
                 sample = null;
+                dpi.stop();
+                state.setDpiProfile(-1);
+                nextDpiProfile = 0;
                 return;
             }
             media = sample;
@@ -186,6 +199,7 @@ public final class AutoProxy {
             restartScan = false;
         }
         try {
+            checkDpiRoute(media);
             if (reload && !discovering) discoverSources();
             if (restart) cursor = 0;
             if (cursor >= pending.size() || pool.size(now()) >= 2) return;
@@ -196,6 +210,41 @@ public final class AutoProxy {
             Thread.currentThread().interrupt();
         } catch (Exception e) {
             Log.w(TAG, "Media route scan failed");
+        }
+    }
+
+    private static void checkDpiRoute(String media) {
+        if (!enabled() || networkDown || !ProxyChecker.validMedia(media)) return;
+        int cached = state.dpiProfile();
+        int profile = cached >= 0 && cached < DpiProfiles.COUNT ? cached : nextDpiProfile;
+        Gateway.Upstream route;
+        try {
+            route = dpi.start(context, profile);
+        } catch (Exception e) {
+            nextDpiProfile = (profile + 1) % DpiProfiles.COUNT;
+            state.setDpiProfile(-1);
+            Log.w(TAG, "Local DPI route unavailable");
+            return;
+        }
+        if (pool.contains(route, now())) return;
+
+        ProxyChecker.Result result = ProxyChecker.check(route, media, 3000, MIN_MBPS);
+        long checkedAt = now();
+        synchronized (AutoProxy.class) {
+            if (!enabled() || sample != media || checkedAt - sampleAt >= SAMPLE_AGE) return;
+            measuredAt = checkedAt;
+            if (result.usable()) {
+                speed = result.mbps;
+                pool.offer(route, checkedAt, result.ms, result.mbps);
+                state.setDpiProfile(profile);
+                nextDpiProfile = profile;
+                if (backupRequested) selectBackup(checkedAt);
+            } else {
+                pool.fail(route, checkedAt);
+                dpi.stop();
+                state.setDpiProfile(-1);
+                nextDpiProfile = (profile + 1) % DpiProfiles.COUNT;
+            }
         }
     }
 

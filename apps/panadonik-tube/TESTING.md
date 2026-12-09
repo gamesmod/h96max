@@ -1,5 +1,13 @@
 # Проверка сборки и аппаратная приёмка
 
+## Локальный unsigned ByeDPI candidate `.4` (2026-12-09)
+
+- Исходники кандидата находятся в `task/tube-byedpi-route-20261209`; SmartTube-CN закреплён на SHA `f8d3c09659ecf66b7a3d52ba533bf5f2c00af2cc`, ByeDPI — `7efde1b1296eaaa187b70e951894dde17527489c` (MIT). Candidate versionName `32.63-cn-20261008-r101-panadonik.4`, versionCode `2557`.
+- Из pinned ByeDPI добавлена опциональная SOCKS5 username/password auth; host loopback test прошёл проверки отказа анонимного/неверного клиента, фрагментированных credentials и TCP relay. ARMv7 и ARM64 собраны NDK `21.0.6113669`, API 24; оба checksum сверены скриптом, APK verifier сверил asset payload byte-for-byte с результатом сборки и сохранил license/source SHA. ARM64 APK дополнительно содержит `lib/arm64-v8a/libciadpi.so`.
+- Исправлено сохранение живого активного прокси в `ProxyPool`; DPI не вытесняет уже здоровый маршрут и выбирается после его отказа. Ещё четыре JVM suite прошли: ProxyPool, DpiRoute, Gateway/TLS и MediaSample/Range. Python patch tests: 7/7. Полная локальная source build завершилась `BUILD SUCCESSFUL` после исправления найденной compiler error в process readiness.
+- Актуальная локальная пересборка кандидата: ARM64 `out/PanadonikTube-arm64-v8a-unsigned.apk`, SHA-256 `884f5d92972e04ec6ef86e878760c9be9209ce429ef0a2bc3fa9192291d04cc5`; ARMv7 `out/PanadonikTube-armeabi-v7a-unsigned.apk`, SHA-256 `b857a2c191aa70f8eb9fbcac5a770205be22433bb5b7cf980377b4465ad400f7`. Сборка не подписывает APK.
+- Этот код пока не доказан на H96 Max: APK неподписаны и не установлены; `adb devices -l` не показывает устройство, поэтому приватные журналы устройства и PCAP для этого кандидата не собирались. Не подтверждены запуск ELF из package `nativeLibraryDir`, linker namespace/SELinux, ABI selection на устройстве, процесс после force-stop/reboot, медиадиапазоны через локальный DPI, российская сеть, 720p/1080p playback, failover timing, RSS/CPU/температура и отсутствие регрессий IPTV/TorrServe. Candidate не является образом OTA и не готов к публикации.
+
 ## Автоматические проверки
 
 - Из `apps/panadonik-tube` выполните `python3 -B -m unittest -v`. Команды JVM из workflow `panadonik-tube.yml` проверяют пул, ротацию, TTL, cooldown, CONNECT и SOCKS, TLS-рукопожатие HTTPS-прокси с валидным сертификатом, отказ при неверном hostname и отсутствии открытого CONNECT, валидацию URL, принятие корректного диапазона, отбрасывание пустого контейнера и учёт задержки до заголовков в эффективной скорости.
