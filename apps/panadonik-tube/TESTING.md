@@ -62,3 +62,10 @@
 - `ANDROID_HOME=/home/dsadm/worktrees/tube-sdk.zVXeJH bash apps/panadonik-tube/build.sh`: `BUILD SUCCESSFUL` за 4:02. `aapt` подтвердил package `org.tvbox.panadoniktube`, versionCode `2556`, versionName `32.63-cn-20261008-r101-panadonik.3`, compile/target API 34 и отдельные ARMv7/ARM64 APK. Сборка содержит стандартные Gradle deprecation и upstream resource/compiler warnings.
 - ARM64 unsigned APK SHA-256: `dcf90a2f9d83f056af2a87f3af85ab1a04065a9e036f88592dbbc906b06af26f`. ARMv7 unsigned APK SHA-256: `98e01ba2c49cf1cc712754febb2d014f0450b5752826690d0c390d4bc622f9aa`.
 - `adb devices -l` не обнаружил устройств. APK неподписаны и не устанавливались. Этот прогон не проверяет Google API/CDN из российской сети, разрешение и непрерывность видео, автоматический маршрут, CPU/RAM/температуру, IPTV/TorrServe или сетевой трафик устройства; release gate остаётся закрытым.
+
+## Локальная перепроверка master `fbae31836ef1b757e57c56d730801d1832655010` (2026-12-09)
+
+- `python3 -B -m unittest -v` в Tube: 7/7. JVM `ProxyPoolTest`, `GatewayIntegrationTest`, `MediaSampleTest`, `MediaProbeIntegrationTest` прошли на локальных loopback-фикстурах; внешние прокси и Google API/CDN не проверялись.
+- `ANDROID_HOME=/home/dsadm/worktrees/tube-sdk.zVXeJH bash apps/panadonik-tube/build.sh`: `BUILD SUCCESSFUL`. `aapt` подтвердил package `org.tvbox.panadoniktube`, versionCode `2556`, versionName `32.63-cn-20261008-r101-panadonik.3`, compile/target API 34 и APK для ARM64/ARMv7.
+- ARM64 unsigned APK SHA-256: `9401c6d32c40b41bc68926614be64be0786310d9688563c698807106a8ccc2ae`. ARMv7 unsigned APK SHA-256: `e3411d9b5586387b4bc4393be5dfcfb0ff938b692f39b222861b07c15da37445`.
+- `adb devices -l` вернул пустой список устройств. APK неподписаны и не устанавливались. Не проверены российская сеть, поиск и live API/CDN, 720p/1080p playback, автоматический выбор и восстановление маршрута, CPU/RAM/температура, IPTV/TorrServe и контролируемый сетевой захват. Этот прогон не подтверждает продуктовый DoD и не открывает release gate.
