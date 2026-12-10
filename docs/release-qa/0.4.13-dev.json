@@ -1,0 +1,16 @@
+{
+  "version": "0.4.13",
+  "channel": "dev",
+  "hardware_acceptance": "not_verified",
+  "candidate": {
+    "actions_run_id": 48354414039,
+    "source_commit": "6b1d44507340cef4a6e75b5505c31cfc877ac986",
+    "ota_sha256": "a0ee9cfc289955bffee452d7be1afe1860907804229d9ca2697fc35ee0390c3a"
+  },
+  "limitations": [
+    "Hardware acceptance and device security review pending",
+    "Installation wipes user data",
+    "IPTV publication gate must be verified by promotion workflow; candidate build permits disclosed gaps",
+    "Panadonik Tube live playback and failover not verified on target hardware"
+  ]
+}
