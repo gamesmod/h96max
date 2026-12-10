@@ -201,6 +201,23 @@ class Perf {
         for (String row : rows) op.kv("SAMPLE", row);
     }
 
+    static void feedbackMeta(Main.Op op) {
+        // This is elapsed time at firstboot's snapshot, not time to an interactive HOME.
+        File snapshot = new File(Main.STATE, "perf-snapshot.txt");
+        long elapsed = android.os.SystemClock.elapsedRealtime();
+        long age = System.currentTimeMillis() - snapshot.lastModified();
+        if (!snapshot.isFile() || snapshot.length() > 16 * 1024 || age < 0 || age > elapsed) return;
+        try (BufferedReader in = new BufferedReader(new FileReader(snapshot))) {
+            for (String line; (line = in.readLine()) != null; ) {
+                if (!line.matches("UPTIME [0-9]{1,9}")) continue;
+                long seconds = Long.parseLong(line.substring(7));
+                if (seconds > 0 && seconds <= elapsed / 1000)
+                    op.kv("STARTUP_SNAPSHOT_UPTIME_SEC", Long.toString(seconds));
+                break;
+            }
+        } catch (IOException ignored) { }
+    }
+
     static void zramStatus(Main.Op op) {
         long max = meminfo()[0] / 1024;
         String saved = Main.read(ZRAM_CONFIG.getPath()).trim();
