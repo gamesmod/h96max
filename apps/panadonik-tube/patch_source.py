@@ -22,8 +22,8 @@ def transform(path, text):
         # AGP rejects ndk.abiFilters and splits.abi together.
         text = text.replace("abiFilters 'armeabi-v7a', 'arm64-v8a'", "// ARM ABI selected by splits")
         text = replace_once(text, 'def project = "SmartTube"', 'def project = "PanadonikTube"')
-        text = replace_once(text, 'versionName "32.63-cn-20261008-r101"', 'versionName "32.63-cn-20261008-r101-panadonik.4"')
-        text = replace_once(text, "versionCode 2554", "versionCode 2557")
+        text = replace_once(text, 'versionName "32.63-cn-20261008-r101"', 'versionName "32.63-cn-20261008-r101-panadonik.5"')
+        text = replace_once(text, "versionCode 2554", "versionCode 2558")
         # F-Droid build does not use these plugins. Keep other flavors declared for Gradle variant matching.
         text = replace_once(text, "        classpath 'com.google.gms:google-services:4.3.15'", "")
         text = replace_once(text, "        classpath 'com.google.firebase:firebase-crashlytics-gradle:2.7.1'", "")
