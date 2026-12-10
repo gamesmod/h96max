@@ -26,11 +26,10 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import java.io.BufferedReader;
-import java.io.BufferedWriter;
 import java.io.File;
 import java.io.FileInputStream;
-import java.io.FileOutputStream;
 import java.io.InputStreamReader;
+import java.io.IOException;
 import java.io.OutputStreamWriter;
 import java.io.PrintWriter;
 import java.text.SimpleDateFormat;
@@ -43,11 +42,13 @@ import java.util.TreeMap;
 
 /**
  * «Производительность и диагностика»: метрики, журнал загрузки и подробный локальный журнал событий по умолчанию.
- * Метрики опрашиваются только пока открыт экран; CSV-история хранится семь дней с шагом одна минута.
+ * Графики текущей сессии обновляются при открытом экране; недельную историю собирает tvboxd.
  */
 public class MainActivity extends Activity {
     static final int PERIOD_MS = 2000, KEEP = 3600 * 1000 / PERIOD_MS;
-    static final long HISTORY_PERIOD_MS = 60_000L, HISTORY_KEEP_MS = 7L * 24 * 60 * 60 * 1000;
+    static final long HISTORY_KEEP_SECONDS = 7L * 24 * 60 * 60;
+    static final String HISTORY_HEADER = "epoch,temp_c,cpu_pct,gpu_pct,ram_used_mb,ram_total_mb,cpu_mhz";
+    static final java.util.regex.Pattern HISTORY_ROW = java.util.regex.Pattern.compile("[0-9]{1,12}(?:,[0-9]{1,9}(?:\\.[0-9]{1,2})?){6}");
     static final int BG = 0xFF101418, CARD = 0xFF1A2026, GREEN = 0xFF66BB6A, YELLOW = 0xFFFFCA28, RED = 0xFFEF5350;
 
     final Handler ui = new Handler();
@@ -56,7 +57,6 @@ public class MainActivity extends Activity {
     TextView debugLogInfo;
     Button debugLogButton;
     volatile boolean running;
-    long lastHistoryWrite, lastHistoryPrune;
     int exportRequest;
 
     @Override
@@ -154,7 +154,6 @@ public class MainActivity extends Activity {
         float pct = total > 0 ? used * 100 / total : 0;
         mem.add(pct, String.format("%.1f / %.1f ГБ", used / 1024, total / 1024), level(pct),
                 "своп " + (sw.length > 1 ? sw[0] + " / " + sw[1] + " МБ" : "—"));
-        storeHistory(m, t, c, g, used, total);
         long up = (long) f(one(m, "UPTIME"));
         uptime.setText(String.format("работает %d ч %02d мин · история с открытия: %s", up / 3600, up / 60 % 60, temp.span()));
         StringBuilder p = new StringBuilder("Больше всего памяти:  ");
@@ -166,93 +165,25 @@ public class MainActivity extends Activity {
         procs.setText(p);
     }
 
-    /** Записывать только одну строку в минуту и удалять всё старше недели; опрос останавливается при закрытии экрана. */
-    void storeHistory(Map<String, List<String>> m, float t, float c, float g, float used, float total) {
-        final long now = System.currentTimeMillis();
-        final float ft = t, fc = c, fg = g, fused = used, ftotal = total;
-        final String mhz = one(m, "CPU_MHZ");
-        // CSV read/write/prune не на UI-потоке (вызывается из show() после PERF_NOW).
-        new Thread(new Runnable() {
-            public void run() {
-                File file = historyFile();
-                synchronized (MainActivity.this) {
-                    if (lastHistoryWrite == 0) {
-                        ensureHistoryHeader(file);
-                        lastHistoryWrite = lastHistoryTimestamp(file);
-                    }
-                    if (now - lastHistoryWrite >= HISTORY_PERIOD_MS) {
-                        try {
-                            if (!file.exists()) file.getParentFile().mkdirs();
-                            boolean empty = file.length() == 0;
-                            BufferedWriter out = new BufferedWriter(new OutputStreamWriter(new FileOutputStream(file, true), "UTF-8"));
-                            if (empty) out.write("epoch,temp_c,cpu_pct,gpu_pct,ram_used_mb,ram_total_mb,cpu_mhz\n");
-                            out.write(String.format(Locale.US, "%d,%.2f,%.2f,%.2f,%.0f,%.0f,%s\n", now / 1000,
-                                    ft, fc, fg, fused, ftotal, mhz));
-                            out.close();
-                            lastHistoryWrite = now;
-                        } catch (Exception e) { android.util.Log.w("tvbox-perf", "Не удалось сохранить историю показателей", e); }
-                    }
-                    if (now - lastHistoryPrune > 6L * 60 * 60 * 1000) {
-                        pruneHistory(file, now / 1000 - HISTORY_KEEP_MS / 1000);
-                        lastHistoryPrune = now;
-                    }
-                }
-            }
-        }, "perf-history").start();
+    TreeMap<Long, String> historyRows() {
+        TreeMap<Long, String> rows = new TreeMap<>();
+        long now = System.currentTimeMillis() / 1000;
+        // Read old app-private CSV without modifying it; daemon rows take priority for duplicate seconds.
+        File legacy = new File(getFilesDir(), "performance-history.csv");
+        if (legacy.isFile() && legacy.length() <= 2L * 1024 * 1024) {
+            try (BufferedReader in = new BufferedReader(new InputStreamReader(new FileInputStream(legacy), "UTF-8"))) {
+                for (String line; (line = in.readLine()) != null; ) addHistoryRow(rows, line, now);
+            } catch (IOException e) { android.util.Log.w("tvbox-perf", "Не удалось прочитать старую историю", e); }
+        }
+        List<String> samples = call("PERF_HISTORY").get("SAMPLE");
+        if (samples != null) for (String line : samples) addHistoryRow(rows, line, now);
+        return rows;
     }
 
-    File historyFile() { return new File(getFilesDir(), "performance-history.csv"); }
-
-    /** Старую историю без строки заголовка привести к обычному CSV при первом открытии после обновления. */
-    void ensureHistoryHeader(File file) {
-        if (!file.isFile() || file.length() == 0) return;
-        File tmp = new File(file.getParentFile(), "performance-history.tmp");
-        try {
-            BufferedReader in = new BufferedReader(new InputStreamReader(new FileInputStream(file), "UTF-8"));
-            String first = in.readLine();
-            if (first == null || first.startsWith("epoch,")) { in.close(); return; }
-            BufferedWriter out = new BufferedWriter(new OutputStreamWriter(new FileOutputStream(tmp), "UTF-8"));
-            out.write("epoch,temp_c,cpu_pct,gpu_pct,ram_used_mb,ram_total_mb,cpu_mhz\n");
-            out.write(first); out.write('\n');
-            String line;
-            while ((line = in.readLine()) != null) { out.write(line); out.write('\n'); }
-            in.close(); out.close();
-            if (!tmp.renameTo(file)) { file.delete(); tmp.renameTo(file); }
-        } catch (Exception e) { tmp.delete(); android.util.Log.w("tvbox-perf", "Не удалось добавить заголовок истории", e); }
-    }
-
-    long lastHistoryTimestamp(File file) {
-        long last = 0;
-        try {
-            BufferedReader in = new BufferedReader(new InputStreamReader(new FileInputStream(file), "UTF-8"));
-            String line;
-            while ((line = in.readLine()) != null) {
-                int comma = line.indexOf(',');
-                if (comma > 0) try { last = Math.max(last, Long.parseLong(line.substring(0, comma)) * 1000); }
-                catch (NumberFormatException ignored) { }
-            }
-            in.close();
-        } catch (Exception ignored) { }
-        return last;
-    }
-
-    void pruneHistory(File file, long cutoff) {
-        if (!file.isFile()) return;
-        File tmp = new File(file.getParentFile(), "performance-history.tmp");
-        try {
-            BufferedReader in = new BufferedReader(new InputStreamReader(new FileInputStream(file), "UTF-8"));
-            BufferedWriter out = new BufferedWriter(new OutputStreamWriter(new FileOutputStream(tmp), "UTF-8"));
-            String line;
-            while ((line = in.readLine()) != null) {
-                int comma = line.indexOf(',');
-                if (comma < 0) { if (line.startsWith("epoch,")) out.write(line + "\n"); continue; }
-                try { if (Long.parseLong(line.substring(0, comma)) >= cutoff) out.write(line + "\n"); }
-                catch (NumberFormatException ignored) { }
-            }
-            in.close(); out.close();
-            if (tmp.renameTo(file)) return;
-            file.delete(); tmp.renameTo(file);
-        } catch (Exception e) { tmp.delete(); android.util.Log.w("tvbox-perf", "Не удалось очистить старую историю", e); }
+    static void addHistoryRow(TreeMap<Long, String> rows, String line, long now) {
+        if (!HISTORY_ROW.matcher(line).matches()) return;
+        long epoch = Long.parseLong(line.substring(0, line.indexOf(',')));
+        if (epoch >= now - HISTORY_KEEP_SECONDS && epoch <= now) rows.put(epoch, line);
     }
 
     /** Показать агрегаты по дням и дать сохранить исходный CSV для последующего анализа. */
@@ -261,34 +192,22 @@ public class MainActivity extends Activity {
         new Thread(new Runnable() {
             public void run() {
                 final TreeMap<String, HistoryDay> days = new TreeMap<>();
-                File file = historyFile();
                 int samples = 0;
-                synchronized (MainActivity.this) {
-                    try {
-                        BufferedReader in = new BufferedReader(new InputStreamReader(new FileInputStream(file), "UTF-8"));
-                        SimpleDateFormat dayFormat = new SimpleDateFormat("yyyy-MM-dd", Locale.getDefault());
-                        String line;
-                        while ((line = in.readLine()) != null) {
-                            String[] x = line.split(",");
-                            if (x.length != 7 || x[0].equals("epoch")) continue;
-                            try {
-                                long epoch = Long.parseLong(x[0]);
-                                String key = dayFormat.format(new java.util.Date(epoch * 1000));
-                                HistoryDay day = days.get(key);
-                                if (day == null) { day = new HistoryDay(); days.put(key, day); }
-                                day.add(Float.parseFloat(x[1]), Float.parseFloat(x[2]), Float.parseFloat(x[3]), Float.parseFloat(x[4]));
-                                samples++;
-                            } catch (NumberFormatException ignored) { }
-                        }
-                        in.close();
-                    } catch (Exception ignored) { }
+                SimpleDateFormat dayFormat = new SimpleDateFormat("yyyy-MM-dd", Locale.getDefault());
+                for (Map.Entry<Long, String> entry : historyRows().entrySet()) {
+                    String[] x = entry.getValue().split(",");
+                    String key = dayFormat.format(new java.util.Date(entry.getKey() * 1000));
+                    HistoryDay day = days.get(key);
+                    if (day == null) { day = new HistoryDay(); days.put(key, day); }
+                    day.add(Float.parseFloat(x[1]), Float.parseFloat(x[2]), Float.parseFloat(x[3]), Float.parseFloat(x[4]));
+                    samples++;
                 }
                 final int sampleCount = samples;
                 ui.post(new Runnable() {
                     public void run() {
                         if (isFinishing()) return;
-                        StringBuilder report = new StringBuilder("Опрос идёт раз в минуту только пока открыта плитка. Хранится до 7 дней; записей: ").append(sampleCount).append("\n\n");
-                        if (days.isEmpty()) report.append("История пока пуста. Оставьте экран открытым хотя бы на минуту.");
+                        StringBuilder report = new StringBuilder("Фоновый сбор раз в минуту, даже если плитка закрыта. Хранится до 7 дней; записей: ").append(sampleCount).append("\n\n");
+                        if (days.isEmpty()) report.append("История пока пуста. Первая запись появится после начала фонового сбора.");
                         else for (Map.Entry<String, HistoryDay> e : days.entrySet()) {
                             HistoryDay d = e.getValue();
                             report.append(e.getKey()).append(" · ").append(d.n).append(" зам.\n")
@@ -327,17 +246,10 @@ public class MainActivity extends Activity {
         new Thread(new Runnable() {
             public void run() {
                 try {
-                    synchronized (MainActivity.this) {
-                        BufferedReader in = new BufferedReader(new InputStreamReader(new FileInputStream(historyFile()), "UTF-8"));
-                        OutputStreamWriter out = new OutputStreamWriter(getContentResolver().openOutputStream(uri), "UTF-8");
-                        String first = in.readLine();
-                        if (first == null || !first.startsWith("epoch,")) {
-                            out.write("epoch,temp_c,cpu_pct,gpu_pct,ram_used_mb,ram_total_mb,cpu_mhz\n");
-                        }
-                        if (first != null) { out.write(first); out.write('\n'); }
-                        String line;
-                        while ((line = in.readLine()) != null) { out.write(line); out.write('\n'); }
-                        in.close(); out.close();
+                    TreeMap<Long, String> rows = historyRows();
+                    try (OutputStreamWriter out = new OutputStreamWriter(getContentResolver().openOutputStream(uri), "UTF-8")) {
+                        out.write(HISTORY_HEADER); out.write('\n');
+                        for (String row : rows.values()) { out.write(row); out.write('\n'); }
                     }
                     ui.post(new Runnable() {
                         public void run() { Toast.makeText(MainActivity.this, "CSV сохранён", Toast.LENGTH_LONG).show(); }

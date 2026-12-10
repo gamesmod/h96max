@@ -3,15 +3,19 @@ package org.tvbox.daemon;
 import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileReader;
+import java.io.BufferedWriter;
+import java.io.FileWriter;
+import java.io.IOException;
+import java.util.ArrayDeque;
+import java.util.Locale;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
 
 /**
- * Metrics for the "Производительность" tile, read only on request while the tile is open (apps cannot read
- * /proc/stat on Android 12). No background sampling: the app polls PERF_NOW every 2 s and keeps the history itself.
- * Commands: PERF_NOW, PERF_FREE.
+ * Live metrics and a bounded background history for the performance tile.
+ * Commands: PERF_NOW, PERF_HISTORY, PERF_FREE.
  */
 class Perf {
     static final String TEMP = "/sys/class/thermal/thermal_zone0/temp";
@@ -98,6 +102,103 @@ class Perf {
         op.kv("LOAD", Main.read("/proc/loadavg").trim().split(" ")[0]);
         op.kv("UPTIME", Main.read("/proc/uptime").trim().split("[ .]")[0]);
         for (String p : topProcesses(6)) op.kv("PROC", p);
+    }
+
+
+    static final String HISTORY_HEADER = "epoch,temp_c,cpu_pct,gpu_pct,ram_used_mb,ram_total_mb,cpu_mhz";
+    static final long HISTORY_PERIOD_MS = 60_000L;
+    static final long HISTORY_KEEP_SECONDS = 7L * 24 * 60 * 60;
+    static final long HISTORY_MAX_BYTES = 512L * 1024;
+    private static final File HISTORY = new File(Main.STATE, "performance-history.csv");
+    private static final Object historyLock = new Object();
+
+    static void startHistory() {
+        Thread sampler = new Thread(() -> {
+            long[][] previous = readStat();
+            long lastPrune = -1;
+            while (!Thread.currentThread().isInterrupted()) {
+                try { Thread.sleep(HISTORY_PERIOD_MS); }
+                catch (InterruptedException stopped) { return; }
+                long[][] current = readStat();
+                int cpu = historyCpu(previous, current);
+                previous = current;
+                long epoch = System.currentTimeMillis() / 1000;
+                long[] memory = meminfo();
+                // Only numeric metrics are stored. No processes, device identifiers, IPs, or raw logs.
+                if (cpu < 0 || memory[0] <= 0 || epoch < 1577836800L) continue;
+                String row = String.format(Locale.US, "%d,%.2f,%d,%d,%d,%d,%d", epoch,
+                        num(Main.read(TEMP)) / 100 / 10.0, cpu, gpuLoad(),
+                        Math.max(0, memory[0] - memory[1]) / 1024, memory[0] / 1024,
+                        num(Main.read(CPU_FREQ)) / 1000);
+                try {
+                    synchronized (historyLock) {
+                        long monotonic = android.os.SystemClock.elapsedRealtime();
+                        if (lastPrune < 0 || monotonic - lastPrune >= 6L * 60 * 60 * 1000
+                                || HISTORY.length() + row.length() + 2 > HISTORY_MAX_BYTES) {
+                            pruneHistory(epoch);
+                            lastPrune = monotonic;
+                        }
+                        boolean empty = HISTORY.length() == 0;
+                        try (BufferedWriter out = new BufferedWriter(new FileWriter(HISTORY, true))) {
+                            if (empty) { out.write(HISTORY_HEADER); out.newLine(); }
+                            out.write(row); out.newLine();
+                        }
+                    }
+                } catch (IOException e) {
+                    android.util.Log.w("tvboxd-perf", "Не удалось записать историю показателей", e);
+                }
+            }
+        }, "tvboxd-perf-history");
+        sampler.setDaemon(true);
+        sampler.start();
+    }
+
+    static int historyCpu(long[][] previous, long[][] current) {
+        if (previous.length == 0 || current.length == 0) return -1;
+        long busy = current[0][0] - previous[0][0], total = current[0][1] - previous[0][1];
+        return total <= 0 || busy < 0 || busy > total ? -1 : (int)(busy * 100 / total);
+    }
+
+    private static final java.util.regex.Pattern HISTORY_ROW = java.util.regex.Pattern.compile(
+            "[0-9]{1,12},[0-9]{1,6}(?:\\.[0-9]{1,2})?(?:,[0-9]{1,9}){5}");
+
+    private static ArrayDeque<String> historyRows(long epoch, long maxBytes) throws IOException {
+        ArrayDeque<String> out = new ArrayDeque<>();
+        if (!HISTORY.isFile()) return out;
+        if (HISTORY.length() > HISTORY_MAX_BYTES) throw new IOException("Недопустимый размер файла истории");
+        long count = 0;
+        try (BufferedReader in = new BufferedReader(new FileReader(HISTORY))) {
+            for (String line; (line = in.readLine()) != null; ) {
+                if (!HISTORY_ROW.matcher(line).matches()) continue;
+                long stamp = Long.parseLong(line.substring(0, line.indexOf(',')));
+                if (stamp < epoch - HISTORY_KEEP_SECONDS || stamp > epoch) continue;
+                out.add(line);
+                count += line.length() + 1;
+                while (count > maxBytes) count -= out.removeFirst().length() + 1;
+            }
+        }
+        return out;
+    }
+
+    private static void pruneHistory(long epoch) throws IOException {
+        File tmp = new File(Main.STATE, "performance-history.csv.tmp");
+        try {
+            try (BufferedWriter out = new BufferedWriter(new FileWriter(tmp))) {
+                out.write(HISTORY_HEADER); out.newLine();
+                for (String row : historyRows(epoch, HISTORY_MAX_BYTES - 4096)) { out.write(row); out.newLine(); }
+            }
+            if (!tmp.renameTo(HISTORY)) throw new IOException("Не удалось заменить файл истории");
+        } finally {
+            if (tmp.exists()) tmp.delete();
+        }
+    }
+
+    static void history(Main.Op op) throws IOException {
+        ArrayDeque<String> rows;
+        synchronized (historyLock) {
+            rows = historyRows(System.currentTimeMillis() / 1000, HISTORY_MAX_BYTES);
+        }
+        for (String row : rows) op.kv("SAMPLE", row);
     }
 
     static void zramStatus(Main.Op op) {

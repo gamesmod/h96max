@@ -100,6 +100,7 @@ public class Main {
         LocalServerSocket server = new LocalServerSocket("tvboxd");
         log("tvboxd started");
         startDebugSyslog(new Op(new PrintWriter(System.out, true)));
+        Perf.startHistory();
         while (true) {
             final LocalSocket s = server.accept();
             new Thread(new Runnable() {
@@ -152,6 +153,7 @@ public class Main {
             if (cmd.equals("AV_STATUS")) { avStatus(op); op.done(true, "антивирус"); return; }
             if (cmd.equals("AV_REALTIME on") || cmd.equals("AV_REALTIME off")) { avRealtime(cmd.endsWith("on")); avStatus(op); op.done(true, "защита " + (cmd.endsWith("on") ? "включена" : "выключена")); return; }
             if (cmd.equals("PERF_NOW")) { Perf.now(op); op.done(true, "показатели"); return; }
+            if (cmd.equals("PERF_HISTORY")) { Perf.history(op); op.done(true, "история показателей"); return; }
             if (cmd.equals("PERF_FREE")) { Perf.free(op); return; }
             if (cmd.equals("PERF_SYSLOG_STATUS")) { op.kv("SYSLOG_ACTIVE", debugSyslog != null && debugSyslog.isAlive() ? "1" : "0"); op.done(true, "журнал диагностики"); return; }
             if (cmd.equals("PERF_SYSLOG_ON")) { startDebugSyslog(op); return; }
