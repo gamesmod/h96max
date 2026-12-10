@@ -39,6 +39,7 @@ public final class AutoProxy {
     private static boolean restartScan;
     private static int switches;
     private static boolean refreshRequested;
+    private static boolean started;
     private static String sample;
     private static double speed;
     private static long measuredAt;
@@ -101,16 +102,11 @@ public final class AutoProxy {
     }
 
     public static synchronized void start(Context ctx) {
-        if (local != null) return;
+        if (started) return;
+        started = true;
         context = ctx.getApplicationContext();
         state = new ProxyState(context);
-        try {
-            gateway.start();
-            local = new Proxy(Proxy.Type.HTTP, new InetSocketAddress("127.0.0.1", gateway.port()));
-        } catch (java.io.IOException e) {
-            Log.e(TAG, "Local media gateway unavailable");
-            return;
-        }
+        bindGateway();
         ConnectivityManager connectivity = context.getSystemService(ConnectivityManager.class);
         if (connectivity != null && android.os.Build.VERSION.SDK_INT >= 24
                 && context.checkSelfPermission(android.Manifest.permission.ACCESS_NETWORK_STATE)
@@ -123,6 +119,16 @@ public final class AutoProxy {
             });
         }
         clock.scheduleWithFixedDelay(AutoProxy::tick, 10, 10, TimeUnit.SECONDS);
+    }
+
+    private static synchronized void bindGateway() {
+        if (local != null) return;
+        try {
+            gateway.start();
+            local = new Proxy(Proxy.Type.HTTP, new InetSocketAddress("127.0.0.1", gateway.port()));
+        } catch (java.io.IOException e) {
+            Log.e(TAG, "Local media gateway unavailable");
+        }
     }
 
     private static synchronized void networkChanged(Network network, boolean lost) {
@@ -211,6 +217,7 @@ public final class AutoProxy {
     }
 
     private static void tick() {
+        if (local == null) bindGateway();
         String media;
         boolean reload;
         boolean restart;

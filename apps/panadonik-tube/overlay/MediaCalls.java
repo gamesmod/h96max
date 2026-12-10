@@ -17,13 +17,29 @@ public final class MediaCalls implements Call.Factory {
 
     private final OkHttpClient original;
     private final OkHttpClient direct;
-    private final OkHttpClient backup;
+    private OkHttpClient backup;
+    private Proxy backupProxy;
 
     public MediaCalls(OkHttpClient original) {
         this.original = original;
         direct = original.newBuilder().proxy(Proxy.NO_PROXY).build();
-        Proxy local = AutoProxy.localProxy();
-        backup = local == null ? null : new OkHttpClient.Builder()
+    }
+
+    @Override public Call newCall(Request request) {
+        if (!AutoProxy.enabled()) return original.newCall(request);
+        if (isAnonymousGet(request)) {
+            OkHttpClient routed = backupClient(AutoProxy.localProxy());
+            String mime = request.url().queryParameter("mime");
+            boolean videoCandidate = mime == null || mime.toLowerCase(Locale.ROOT).startsWith("video/");
+            if (routed != null && AutoProxy.useBackup(request.url().toString(), videoCandidate)) return routed.newCall(request);
+        }
+        return direct.newCall(request);
+    }
+
+    private synchronized OkHttpClient backupClient(Proxy local) {
+        if (local == null) return null;
+        if (backup != null && local.equals(backupProxy)) return backup;
+        backup = new OkHttpClient.Builder()
                 .proxy(local)
                 .connectTimeout(original.connectTimeoutMillis(), java.util.concurrent.TimeUnit.MILLISECONDS)
                 .readTimeout(original.readTimeoutMillis(), java.util.concurrent.TimeUnit.MILLISECONDS)
@@ -35,16 +51,8 @@ public final class MediaCalls implements Call.Factory {
                     return response.request().newBuilder().header("Proxy-Authorization", token).build();
                 })
                 .build();
-    }
-
-    @Override public Call newCall(Request request) {
-        if (!AutoProxy.enabled()) return original.newCall(request);
-        if (backup != null && isAnonymousGet(request)) {
-            String mime = request.url().queryParameter("mime");
-            boolean videoCandidate = mime == null || mime.toLowerCase(Locale.ROOT).startsWith("video/");
-            if (AutoProxy.useBackup(request.url().toString(), videoCandidate)) return backup.newCall(request);
-        }
-        return direct.newCall(request);
+        backupProxy = local;
+        return backup;
     }
 
     static boolean isAnonymousGet(Request request) {

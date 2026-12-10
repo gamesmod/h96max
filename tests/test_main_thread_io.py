@@ -15,7 +15,7 @@ DAEMON = (ROOT / "apps/tvboxd/src/org/tvbox/daemon/Main.java").read_text()
 
 def method_body(source: str, name: str) -> str:
     """Грубое извлечение тела метода до следующего метода того же уровня отступа signature."""
-    m = re.search(rf"(?:public |protected |private |static )*[\w<>\[\]]+\s+{re.escape(name)}\s*\([^)]*\)\s*\{{", source)
+    m = re.search(rf"(?:public |protected |private |static )*[\w<>\[\]]+\s+{re.escape(name)}\s*\([^)]*\)\s*(?:throws\s+[\w\s,]+?)?\s*\{{", source)
     if not m:
         raise AssertionError(f"метод {name} не найден")
     start = m.end()
