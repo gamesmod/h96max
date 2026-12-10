@@ -24,11 +24,12 @@
 
 | Вопрос | Документ |
 |---|---|
-| Версия сборки | `ro.tvbox.release` в [`build-sd.sh`](build-sd.sh) (сейчас **0.4.12**) |
+| Версия сборки | `ro.tvbox.release` в [`build-sd.sh`](build-sd.sh) (сейчас **0.4.13**) |
 | Ограничения и процедуры | [`AGENTS.md`](AGENTS.md) |
 | Доказательства приёмки | [`docs/release-qa/`](docs/release-qa/) — файл для той же версии; не переносить `pass` от более ранней |
 | Критерии выпуска | [`docs/release-quality-gate.md`](docs/release-quality-gate.md) |
-| Заметки кандидата | [`release/notes/0.4.12.txt`](release/notes/0.4.12.txt) |
+| Текущий dev-выпуск | [dev-v0.4.13](https://github.com/gamesmod/h96max/releases/tag/dev-v0.4.13) · [`release/notes/0.4.13.txt`](release/notes/0.4.13.txt) |
+| Открытые регрессии | [`QA 0.4.13`](docs/release-qa/0.4.13-user-regressions-2026-12-10.md) · [следующий кандидат](docs/media-player-research-2026-12-10.md) |
 | Незавершённые цели | [`REMAINING-GOALS.md`](REMAINING-GOALS.md) · [`GOALS.md`](GOALS.md) |
 | Аудит безопасности | [`security-audit.md`](security-audit.md) · [`docs/security/`](docs/security/) |
 | Исследование 4PDA / базы | [`research-4pda.md`](research-4pda.md) · [`research-base.md`](research-base.md) · [`research-apps.md`](research-apps.md) |
@@ -73,7 +74,7 @@
 
 ## Публикация релиза через GitHub Actions
 
-Workflow [`.github/workflows/release.yml`](.github/workflows/release.yml) запускается ночью по расписанию, вручную через Actions или при push в ветку `candidate/*` как сборка кандидата, а при push тега `dev-v<версия>` или `v<версия>`, совпадающего с `ro.tvbox.release` в `build-sd.sh`, — как выпуск. Ночной, ручной и веточный запуски создают Actions artifact на 3 дня, но не тег и не GitHub Release; артефакт доступен читателям репозитория, помечается как не прошедший аппаратную приёмку и не считается готовым к установке выпуском. `dev-v…` создаёт GitHub prerelease и не требует закрыть каждый известный security-риск; для dev без аппаратной приёмки публикуется отметка `not_verified`; стабильный канал не меняется. Для стабильного `v…` нужна полная проверка безопасности. Автоматические проверки обязательны для обоих каналов; аппаратная приёмка блокирует только stable. Явный push текущего master в `publish-dev/dev-v<версия>` также запускает dev-публикацию. GitHub-hosted runner собирает eMMC OTA и комплект чистой установки через Rockchip Loader, готовит changelog для приложения «Обновление» и создаёт GitHub Release с автоматически подготовленными GitHub Release Notes. До сборки workflow проверяет запас диска, полноту стоковых входов из Git LFS и публичность IPTV URL. Отдельный [ежемесячный workflow](.github/workflows/monthly-security-audit.yml) проверяет полный набор тестов и свежесть очищенного аудита устройства (31 день).
+Workflow [`.github/workflows/release.yml`](.github/workflows/release.yml) запускается ночью по расписанию, вручную через Actions или при push в ветку `candidate/*` как сборка кандидата, а при push тега `dev-v<версия>` или `v<версия>`, совпадающего с `ro.tvbox.release` в `build-sd.sh`, — как выпуск. Ночной, ручной и веточный запуски создают Actions artifact на 3 дня, но не тег и не GitHub Release; артефакт доступен читателям репозитория, помечается как не прошедший аппаратную приёмку и не считается готовым к установке выпуском. `dev-v…` создаёт GitHub prerelease и не требует закрыть каждый известный security-риск; для dev без аппаратной приёмки публикуется отметка `not_verified`; стабильный канал не меняется. Для стабильного `v…` нужна полная проверка безопасности. Автоматические проверки обязательны для обоих каналов. Workflow технически допускает dev с `not_verified`; это не отменяет требований к приёмке, анализу и отдельному подтверждению публикации в AGENTS.md. Stable без полной приёмки запрещён. Явный push текущего master в `publish-dev/dev-v<версия>` также запускает dev-публикацию. GitHub-hosted runner собирает eMMC OTA и комплект чистой установки через Rockchip Loader, готовит changelog для приложения «Обновление» и создаёт GitHub Release с автоматически подготовленными GitHub Release Notes. До сборки workflow проверяет запас диска, полноту стоковых входов из Git LFS и публичность IPTV URL. Отдельный [ежемесячный workflow](.github/workflows/monthly-security-audit.yml) проверяет полный набор тестов и свежесть очищенного аудита устройства (31 день).
 
 Репозиторий публичный. Стоковые входы A12 (очищенные разделы, boot/recovery/uboot/trust и т.д.), прошивки A9 Wi‑Fi/BT, VFD и `TvboxWifiOverlay.apk` хранятся в публичном Git LFS по решению владельца; `super.img` и секреты в репозиторий не входят. Сторонние APK и TorrServer CI скачивает через `tools/fetch-third-party.sh` по закреплённым URL/SHA-256 из `tools/third-party-apps.json`. В Settings → Secrets and variables → Actions задаются только `TVBOX_SIGNING_KEY`, `TVBOX_SIGNING_CERT`, `OTA_SIGNING_KEY`, `OTA_SIGNING_CERT` (прежние ключи проекта). Wi-Fi credentials не нужны: `build-sd.sh` удаляет `vendor/etc/tvbox/wifi.env` из базового образа. После сборки CI читает ext4-разделы system/vendor и блокирует выпуск при найденном Wi-Fi-профиле или сохранённых SSID/ключе в конфигурации.
 
@@ -106,15 +107,7 @@ bash tools/export-release-secrets.sh --apply ~/h96max-release-secrets-ГГГГМ
 
 В Release прикладываются подписанный `tvbox-update-<версия>-emmc.zip`, `latest-emmc.txt`, `SHA256SUMS`, восемь APK Panadonik, полный архив чистой установки `Panadonik-<версия>-emmc-clean-install.zip` с отдельным `.sha256`, а также отчёты автоматических тестов, анализа журналов и аппаратной приёмки. Установка со стока описана в [`docs/install-from-stock.md`](docs/install-from-stock.md). Версия APK берётся из `ro.tvbox.release`; Android `versionCode` растёт вместе с версией, чтобы Android распознавал обновления APK. Новая версия tvboxd получает метаданные и OTA по HTTPS из GitHub Releases. Workflow запускает регрессионные и security-проверки и блокирует публикацию при критических ошибках. Отдельно требуется протокол проверки самой приставки: холодная загрузка до управляемого рабочего стола, журналы, QR, сеть, IPTV/торрент и графическая нагрузка. Эти проверки GitHub runner выполнить не может; stable допускается только после прохождения аппаратного gate. Dev может выйти до него с явным предупреждением. Полный перечень находится в [`docs/release-quality-gate.md`](docs/release-quality-gate.md).
 
-Версия в исходниках — **0.4.12** ([`build-sd.sh`](build-sd.sh),
-[`release/notes/0.4.12.txt`](release/notes/0.4.12.txt)). По
-[`docs/release-qa/0.4.12.md`](docs/release-qa/0.4.12.md) локальный кандидат
-прошёл проверки хоста, но не опубликован и не установлен. Из-за параллельного
-изменения тестового файла во время сборки для аппаратной приёмки необходим новый
-воспроизводимый Actions artifact из неизменяемого commit. Аппаратный gate,
-актуальность Hypatia, анализ журналов/трафика и security review остаются
-`pending`; результаты 0.4.11 на него не переносятся. Цель размера ≤703146457
-байт упакованных eMMC-регионов также не достигнута.
+**Состояние на 2026-12-10:** версия исходников — 0.4.13. [dev-v0.4.13](https://github.com/gamesmod/h96max/releases/tag/dev-v0.4.13) опубликован 10 декабря в 08:38 UTC как prerelease, не stable. OTA собран из `6b1d44507340cef4a6e75b5505c31cfc877ac986` (Actions `48354414039`); SHA-256 `a0ee9cfc289955bffee452d7be1afe1860907804229d9ca2697fc35ee0390c3a` совпадает с digest опубликованного OTA. Пользователь сообщил об установке и регрессиях, но состояние не сверено через ADB. Аппаратная приёмка и security review не закрыты. См. [QA 0.4.13](docs/release-qa/0.4.13.md), [регрессии](docs/release-qa/0.4.13-user-regressions-2026-12-10.md) и [требования следующего кандидата](docs/media-player-research-2026-12-10.md). 0.4.14 — предварительный номер, не текущая версия исходников.
 
 После настройки Actions Secrets и сборки актуального кандидата обновление устанавливается из приложения **Обновление** по сети либо через штатное recovery (`Install update from SD card`); recovery проверяет подпись прежним ключом проекта. По умолчанию OTA очищает пользовательские данные. В приложении есть предупреждение и два шага подтверждения очистки; режим сохранения данных отключён до надёжной аппаратной проверки этого сценария. Отдельный образ системы для SD не собирается; загрузка и установка на SD остаются штатными возможностями A12.
 
@@ -124,7 +117,7 @@ bash tools/export-release-secrets.sh --apply ~/h96max-release-secrets-ГГГГМ
 tools/build-release.sh
 ```
 
-Нужны распакованная база `dl/a12`, ключи `secrets/`, `sudo` для loop-mount, `aapt`, `sgdisk`, `e2fsprogs`, `aarch64-linux-gnu-gcc`, Python 3, Pillow и `ffmpeg`/`ffprobe` для подтверждения разрешения IPTV MPEG-TS. SDK проверяется/восстанавливается через `tools/setup-sdk.sh`: OpenJDK 21 (компиляция Java с `--release 8`), Android API 23, `dx`, `apksigner` и `rkdeveloptool`. Системного JRE 8 недостаточно.
+Нужны распакованная база `dl/a12`, ключи `secrets/`, `sudo` для loop-mount, `aapt`, `sgdisk`, `e2fsprogs`, `aarch64-linux-gnu-gcc`, Python 3, Pillow и `ffmpeg`/`ffprobe` для подтверждения разрешения IPTV MPEG-TS. SDK проверяется/восстанавливается через `tools/setup-sdk.sh`: OpenJDK 21 (компиляция Java с `--release 8`), Android API 23, `dx`, `apksigner` и `rkdeveloptool`. Системного JRE 8 недостаточно. Для сборки Panadonik Tube дополнительно нужны JDK 17, Android SDK API 34, Build Tools 30.0.3 и NDK 21.0.6113669; см. [инструкцию Tube](apps/panadonik-tube/README.md).
 
 ## Плитки главного экрана
 
@@ -136,13 +129,16 @@ tools/build-release.sh
 |---|---|---|---|
 | 1 | ТВ-каналы | `org.tvbox.iptv` | [`apps/iptv`](https://github.com/gamesmod/h96max/tree/master/apps/iptv) |
 | 2 | TorrServe | `ru.yourok.torrserve` | [YouROK/TorrServe](https://github.com/YouROK/TorrServe) |
-| 3 | Файловый менеджер | `com.droidlogic.FileBrower` (FileExploresky) | [`prebuilt/stock-filemanager/`](prebuilt/stock-filemanager/) |
-| 4 | Ссылки | `org.tvbox.links` | [`apps/links`](https://github.com/gamesmod/h96max/tree/master/apps/links) |
-| 5 | Обновление | `org.tvbox.installer` (+ Obtainium) | [`apps/installer`](https://github.com/gamesmod/h96max/tree/master/apps/installer) · [Obtainium](https://github.com/ImranR98/Obtainium) |
-| 6 | Настройки Android | штатные Settings | — |
-| 7 | Производительность и диагностика | `org.tvbox.clean` (+ журнал загрузки) | [`apps/clean`](https://github.com/gamesmod/h96max/tree/master/apps/clean) · [`apps/bootlog`](https://github.com/gamesmod/h96max/tree/master/apps/bootlog) |
-| 8 | Антивирус | `org.tvbox.antivirus` (+ Hypatia) | [`apps/antivirus`](https://github.com/gamesmod/h96max/tree/master/apps/antivirus) · [Hypatia](https://github.com/MaintainTeam/Hypatia) |
-| 9 | Питание | `org.tvbox.power` | [`apps/power`](https://github.com/gamesmod/h96max/tree/master/apps/power) |
+| 3 | Файлы (root) | `org.tvbox.files` | [исходники](apps/files/) |
+| 4 | Panadonik Tube | `org.tvbox.panadoniktube` | [исходники и сборка](apps/panadonik-tube/README.md) |
+| 5 | Ссылки | `org.tvbox.links` | [исходники](apps/links/) |
+| 6 | Обновление | `org.tvbox.installer` (+ Obtainium) | [исходники](apps/installer/) |
+| 7 | Настройки Android | штатные Settings | — |
+| 8 | Производительность и диагностика | `org.tvbox.clean` (+ журнал загрузки) | [исходники](apps/clean/) |
+| 9 | Антивирус | `org.tvbox.antivirus` (+ Hypatia) | [исходники](apps/antivirus/) |
+| 10 | Питание | `org.tvbox.power` | [исходники](apps/power/) |
+
+Порядок выше отражает текущий `ALLOWED` firstboot для новой раскладки, а не подтверждённое состояние всех установок. Штатный FileExploresky сохраняется в образе; объединение двух менеджеров ещё не завершено.
 
 Самостоятельные функции не дублируются плитками зависимостей: отдельной плитки VLC нет. При миграции сохраняется порядок существующих плиток, недостающие добавляются; пользователь затем свободно меняет раскладку.
 
@@ -194,7 +190,7 @@ UI-анимации окон и переходов отключены. Пред�
 - пакет первичной установки OEM (`/system/preinstall`, включая предустановочные TikTok/Netflix/магазины), Google Mobile Services и телевизионные Google-приложения;
 - адрес OEM OTA и клиент обновления `RKHcyUpdate` удаляются/отключаются при разборе образа.
 
-Удаление OEM-компонентов не доказывает отсутствие вредоносного ПО. Исторические уязвимости и открытые риски (ADB, `su`, SELinux, сетевые службы) описаны в [`security-audit.md`](security-audit.md). Исправления в коде не заменяют проверку установленного артефакта; состояние кандидата 0.4.12 — в [QA](docs/release-qa/0.4.12.md).
+Удаление OEM-компонентов не доказывает отсутствие вредоносного ПО. Исторические уязвимости и открытые риски (ADB, `su`, SELinux, сетевые службы) описаны в [`security-audit.md`](security-audit.md). Исправления в коде не заменяют проверку установленного артефакта; состояние 0.4.13 — в [QA](docs/release-qa/0.4.13.md).
 
 В плитке **Производительность и диагностика** настройка zRAM удалена по требованию пользователя. Сжатая и дисковая подкачка отключены; на обновлённой живой системе их состояние проверяется отдельно после каждой загрузки. Правила — [`AGENTS.md`](AGENTS.md).
 
@@ -211,7 +207,8 @@ UI-анимации окон и переходов отключены. Пред�
 | Питание | `apps/power` | [Исходники](https://github.com/gamesmod/h96max/tree/master/apps/power) | Выключение, сон, перезагрузка и переход в recovery |
 | Журнал загрузки | `apps/bootlog` | [Исходники](https://github.com/gamesmod/h96max/tree/master/apps/bootlog) | Просмотр журналов загрузки |
 | Ссылки | `apps/links` | [Исходники](https://github.com/gamesmod/h96max/tree/master/apps/links) | QR для доступа к TorrServer с телефона |
-| Файлы | `apps/files` | [Исходники](https://github.com/gamesmod/h96max/tree/master/apps/files) | Запасной файловый менеджер «Файлы (root)» без плитки; операции с правами root через tvboxd. По умолчанию используется штатный FileExploresky (`com.droidlogic.FileBrower`) |
+| Файлы | `apps/files` | [Исходники](https://github.com/gamesmod/h96max/tree/master/apps/files) | Текущая плитка файлового менеджера; привилегированные операции через tvboxd. FileExploresky пока также присутствует в образе |
+| Panadonik Tube | `apps/panadonik-tube` | [Сборка](apps/panadonik-tube/README.md) | YouTube-клиент из закреплённых исходников, медиарезерв; воспроизведение не подтверждено |
 | tvboxd | `apps/tvboxd` | [Исходники](https://github.com/gamesmod/h96max/tree/master/apps/tvboxd) | Привилегированный помощник OTA и eMMC |
 
 ### Сторонние приложения
@@ -281,21 +278,16 @@ python3 tools/device-monitor.py --capture-interface wlan0 --controlled-network -
 | Компонент | Роль | Ссылка |
 |---|---|---|
 | TV Launcher / TorrServe / VLC / Obtainium / Hypatia | Сторонние APK образа | [таблица выше](#сторонние-приложения) |
-| FileExploresky | Штатный файловый менеджер (плитка) | [`prebuilt/stock-filemanager/`](prebuilt/stock-filemanager/) |
-| Файлы (root) | Запасной менеджер без плитки | [`apps/files`](https://github.com/gamesmod/h96max/tree/master/apps/files) |
+| FileExploresky | Сохранённый штатный файловый менеджер (не основная плитка) | [`prebuilt/stock-filemanager/`](prebuilt/stock-filemanager/) |
+| Файлы (root) | Основная плитка файлового менеджера по firstboot | [`apps/files`](https://github.com/gamesmod/h96max/tree/master/apps/files) |
 | LineageOS WebView | Системный WebView 155.0.8059.39 | [`COMPONENTS.md`](COMPONENTS.md) |
 | TorrServer | Порт 8090 на приставке | [TorrServe](https://github.com/YouROK/TorrServe) |
 | Obtainium import | `/sdcard/tvbox/obtainium-apps.json` | [`obtainium-apps.json`](obtainium-apps.json) |
 
-Obtainium проверяет обновления напрямую в источниках приложений. Для регистрации откройте Obtainium → **Import/Export** → **Obtainium import** и выберите `/sdcard/tvbox/obtainium-apps.json`: источники VLC, TorrServe, TV Launcher, Obtainium и Hypatia. Собственные APK Panadonik не регистрируются в Obtainium: они входят в OTA; CI также прикладывает восемь APK к каждому [GitHub Release](https://github.com/gamesmod/h96max/releases). `tvboxd` и загрузочный экран остаются в подписанном OTA как системные JAR.
+Obtainium должен автоматически получать пять сторонних источников из `obtainium-apps.json` и firstboot seed. Ручной импорт `/sdcard/tvbox/obtainium-apps.json` — резервная диагностика, не штатная приёмка. Пользователь сообщил о пустом списке в dev 0.4.13; исправление и проверка чистой установки ожидаются. Собственные APK Panadonik обновляются через OTA; восемь базовых APK также приложены к dev Release. Tube собирается и подписывается отдельно и входит в образ; отдельный APK Tube в опубликованных assets 0.4.13 отсутствует. Системные JAR остаются в OTA.
 
-| Документ | Содержание |
-|---|---|
-| [`COMPONENTS.md`](COMPONENTS.md) | Источники и контрольные суммы |
-| [`release/notes/`](release/notes/) | Изменения по версиям |
-| [`docs/install-from-stock.md`](docs/install-from-stock.md) | Чистая установка со стока |
-| [`docs/release-quality-gate.md`](docs/release-quality-gate.md) | Аппаратный и security gate |
+## Panadonik Tube и дальнейшая разработка
 
-## Panadonik Tube (в разработке)
+[Panadonik Tube](apps/panadonik-tube/README.md) включён в сборочный контур и firstboot; исходники SmartTube-CN закреплены, ARM-сборка и подпись подтверждены в Actions. Встроенный резерв обслуживает анонимные медиазапросы; поиск/API/SABR POST пока идут напрямую. В dev 0.4.13 пользователь сообщил: прямой маршрут, резерв 0, проба отсутствует, видео не воспроизводится. Причина не установлена. Не заявлять работу YouTube из РФ до аппаратной проверки.
 
-[Сборка SmartTube из исходников](apps/panadonik-tube/README.md): зафиксированная upstream версия, отдельный ARM-профиль, RU/EN, локальный proxy media route. Кандидат не входит в образ до аппаратной приёмки и подтверждённой сборки.
+Следующий кандидат: встроенный IPTV/TorrServer-движок с измеренным аппаратным декодированием, один файловый менеджер, фоновая история производительности, очищенная обратная связь, независимые обновления IPTV/прокси, диктофон, единые настройки и HDMI-CEC. Это [требования и исследования](docs/media-player-research-2026-12-10.md), не функции опубликованной прошивки. VLC остаётся действующим внешним плеером до подтверждённой замены.
