@@ -42,6 +42,9 @@ public final class AutoProxy {
     private static String sample;
     private static double speed;
     private static long measuredAt;
+    private static String lastProbe;
+    private static long dpiFailureAt;
+    private static boolean mediaRequestSeen;
     private static final List<Gateway.Upstream> pending = new ArrayList<>();
     private static boolean discovering;
     private static int cursor;
@@ -57,9 +60,29 @@ public final class AutoProxy {
         Gateway.Upstream current = pool.current();
         String route = current == null || !backupRequested || !enabled() ? "прямой"
                 : current.protocol.equals("dpi") ? "ByeDPI" : current.protocol;
-        return String.format(java.util.Locale.ROOT, "%s · резерв: %d · последняя проба: %s", route,
-                pool.size(now()), measuredAt == 0 ? "—" : String.format(java.util.Locale.ROOT,
-                        "%.1f Мбит/с, %d с назад", speed, (now() - measuredAt) / 1000));
+        long time = now();
+        if (!configured(ctx)) return "автоматический резерв выключен";
+        if (local == null) return "прямой · резерв недоступен: локальный шлюз не запущен";
+        String status;
+        if (networkDown) {
+            status = "нет сети";
+        } else if (sample == null || time - sampleAt >= SAMPLE_AGE) {
+            status = mediaRequestSeen
+                    ? "нет свежего видеозапроса CDN для проверки"
+                    : "видеозапрос CDN ещё не получен";
+        } else if (measuredAt == 0) {
+            status = "видеозапрос получен; проба ещё не завершена";
+        } else {
+            status = String.format(java.util.Locale.ROOT, "%s, %d с назад", lastProbe,
+                    (time - measuredAt) / 1000);
+            if (speed > 0) status += String.format(java.util.Locale.ROOT, ", %.1f Мбит/с", speed);
+        }
+        if (dpiFailureAt != 0 && sample != null && time - sampleAt < SAMPLE_AGE) {
+            status += String.format(java.util.Locale.ROOT, " · ByeDPI не запустился %d с назад",
+                    (time - dpiFailureAt) / 1000);
+        }
+        return String.format(java.util.Locale.ROOT, "%s · резерв: %d · последняя проба: %s",
+                route, pool.size(time), status);
     }
 
     public static synchronized void setEnabled(Context ctx, boolean value) {
@@ -123,6 +146,10 @@ public final class AutoProxy {
         lastUsedBackup = null;
         restartScan = true;
         measuredAt = 0;
+        lastProbe = null;
+        speed = 0;
+        dpiFailureAt = 0;
+        mediaRequestSeen = false;
         lastRotate = 0;
         lastMediaAt = 0;
         switches = 0;
@@ -138,9 +165,14 @@ public final class AutoProxy {
         long time = now();
         if (lastMediaAt != 0 && time - lastMediaAt >= SAMPLE_AGE) resetPlayback();
         lastMediaAt = time;
+        mediaRequestSeen = true;
         if (videoCandidate && (sample == null || time - sampleAt >= SAMPLE_AGE)) {
             sample = url;
             sampleAt = time;
+            measuredAt = 0;
+            lastProbe = null;
+            speed = 0;
+            dpiFailureAt = 0;
             requestScan();
         }
         if (!backupRequested || !selectBackup(time)) return false;
@@ -221,20 +253,29 @@ public final class AutoProxy {
         try {
             route = dpi.start(context, profile);
         } catch (Exception e) {
-            nextDpiProfile = (profile + 1) % DpiProfiles.COUNT;
-            state.setDpiProfile(-1);
+            synchronized (AutoProxy.class) {
+                long failedAt = now();
+                if (!enabled() || sample != media || failedAt - sampleAt >= SAMPLE_AGE) return;
+                dpiFailureAt = failedAt;
+                nextDpiProfile = (profile + 1) % DpiProfiles.COUNT;
+                state.setDpiProfile(-1);
+            }
             Log.w(TAG, "Local DPI route unavailable");
             return;
         }
-        if (pool.contains(route, now())) return;
+        synchronized (AutoProxy.class) {
+            long startedAt = now();
+            if (!enabled() || sample != media || startedAt - sampleAt >= SAMPLE_AGE) return;
+            dpiFailureAt = 0;
+            if (pool.contains(route, startedAt)) return;
+        }
 
         ProxyChecker.Result result = ProxyChecker.check(route, media, 3000, MIN_MBPS);
         long checkedAt = now();
         synchronized (AutoProxy.class) {
             if (!enabled() || sample != media || checkedAt - sampleAt >= SAMPLE_AGE) return;
-            measuredAt = checkedAt;
+            recordProbe("ByeDPI", result, checkedAt);
             if (result.usable()) {
-                speed = result.mbps;
                 pool.offer(route, checkedAt, result.ms, result.mbps);
                 state.setDpiProfile(profile);
                 nextDpiProfile = profile;
@@ -246,6 +287,24 @@ public final class AutoProxy {
                 nextDpiProfile = (profile + 1) % DpiProfiles.COUNT;
             }
         }
+    }
+
+    // Report only a fixed status and successful speed; never store the URL, host or exception.
+    private static void recordProbe(String route, ProxyChecker.Result result, long time) {
+        String outcome;
+        switch (result.status) {
+            case "WORKING":
+            case "STABLE": outcome = "прошла"; break;
+            case "TLS_ERROR": outcome = "ошибка TLS"; break;
+            case "UNREACHABLE": outcome = "нет соединения или тайм-аут"; break;
+            case "PROTOCOL_ERROR": outcome = "ошибка протокола"; break;
+            case "CDN_BLOCKED": outcome = "CDN не вернул диапазон видео"; break;
+            case "SLOW": outcome = "ниже порога скорости"; break;
+            default: outcome = "не удалось проверить";
+        }
+        lastProbe = route + ": " + outcome;
+        measuredAt = time;
+        speed = result.usable() ? result.mbps : 0;
     }
 
     // Pending routes and the discovery lifecycle are owned by the scan executor.
@@ -289,11 +348,11 @@ public final class AutoProxy {
                     ProxyChecker.Result result = job.get();
                     synchronized (AutoProxy.class) {
                         if (!enabled() || sample != media || now() - sampleAt >= SAMPLE_AGE) return;
-                        measuredAt = now();
+                        long checkedAt = now();
+                        recordProbe("резерв", result, checkedAt);
                         if (!result.usable()) continue;
-                        speed = result.mbps;
-                        pool.offer(jobs.get(job), measuredAt, result.ms, result.mbps);
-                        if (backupRequested) selectBackup(measuredAt);
+                        pool.offer(jobs.get(job), checkedAt, result.ms, result.mbps);
+                        if (backupRequested) selectBackup(checkedAt);
                     }
                 } catch (ExecutionException ignored) {
                     // One failed candidate must not discard the rest of the batch.
