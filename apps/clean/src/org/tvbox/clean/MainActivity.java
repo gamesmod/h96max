@@ -89,7 +89,9 @@ public class MainActivity extends Activity {
         historyRow.addView(button("История 7 дней", new View.OnClickListener() {
             public void onClick(View v) { showHistory(); }
         }));
-        historyRow.addView(button("Сообщить о проблеме", v -> showFeedback()));
+        historyRow.addView(button("Сообщить о проблеме", new View.OnClickListener() {
+            public void onClick(View v) { showFeedback(); }
+        }));
         root.addView(historyRow);
 
         LinearLayout diagnostics = new LinearLayout(this);
@@ -235,20 +237,26 @@ public class MainActivity extends Activity {
 
     void showFeedback() {
         Toast.makeText(this, "Подготавливаю локальный отчёт…", Toast.LENGTH_SHORT).show();
-        new Thread(() -> {
-            String startup = one(call("PERF_FEEDBACK_META"), "STARTUP_SNAPSHOT_UPTIME_SEC");
+        new Thread(new Runnable() {
+            public void run() {
+                String startup = one(call("PERF_FEEDBACK_META"), "STARTUP_SNAPSHOT_UPTIME_SEC");
             FeedbackReport report = FeedbackReport.create(startup, historyRows());
-            ui.post(() -> {
+            ui.post(new Runnable() {
+                public void run() {
                 if (isFinishing() || isDestroyed()) return;
                 TextView body = text(report.preview(), 18, 0xFFCFD8DC);
                 body.setPadding(24, 20, 24, 20);
-                ScrollView scroll = new ScrollView(this);
+                ScrollView scroll = new ScrollView(MainActivity.this);
                 scroll.setFocusable(true);
                 scroll.addView(body);
-                new AlertDialog.Builder(this).setTitle("Предпросмотр отчёта")
+                new AlertDialog.Builder(MainActivity.this).setTitle("Предпросмотр отчёта")
                         .setView(scroll).setNegativeButton("Отмена", null)
-                        .setPositiveButton("Сохранить ZIP", (dialog, which) -> exportFeedback(report)).show();
+                        .setPositiveButton("Сохранить ZIP", new DialogInterface.OnClickListener() {
+                            public void onClick(DialogInterface dialog, int which) { exportFeedback(report); }
+                        }).show();
+                }
             });
+            }
         }, "perf-feedback-preview").start();
     }
 
@@ -278,8 +286,9 @@ public class MainActivity extends Activity {
         pendingFeedback = null;
         if (resultCode != RESULT_OK || report == null || data == null || data.getData() == null) return;
         Uri uri = data.getData();
-        new Thread(() -> {
-            String status;
+        new Thread(new Runnable() {
+            public void run() {
+                String status;
             try {
                 java.io.OutputStream dest = getContentResolver().openOutputStream(uri, "wt");
                 if (dest == null) throw new IOException("Файл недоступен");
@@ -289,7 +298,10 @@ public class MainActivity extends Activity {
                 status = "Не удалось сохранить отчёт";
             }
             final String result = status;
-            ui.post(() -> Toast.makeText(this, result, Toast.LENGTH_LONG).show());
+            ui.post(new Runnable() {
+                public void run() { Toast.makeText(MainActivity.this, result, Toast.LENGTH_LONG).show(); }
+            });
+            }
         }, "perf-feedback-export").start();
     }
 

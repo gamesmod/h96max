@@ -8,6 +8,10 @@ REPORT = (ROOT / "apps/clean/src/org/tvbox/clean/FeedbackReport.java").read_text
 PERF = (ROOT / "apps/tvboxd/src/org/tvbox/daemon/Perf.java").read_text()
 
 class FeedbackExportTests(unittest.TestCase):
+    def test_feedback_remains_compatible_with_legacy_dx(self):
+        self.assertNotIn("->", APP)
+        self.assertNotIn("::", APP)
+
     def test_preview_precedes_saf_and_exports_same_snapshot(self):
         preview = APP.split("void showFeedback()", 1)[1].split("void exportFeedback(", 1)[0]
         self.assertIn('setPositiveButton("Сохранить ZIP"', preview)
