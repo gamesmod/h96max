@@ -154,6 +154,7 @@ public class Main {
             if (cmd.equals("AV_REALTIME on") || cmd.equals("AV_REALTIME off")) { avRealtime(cmd.endsWith("on")); avStatus(op); op.done(true, "защита " + (cmd.endsWith("on") ? "включена" : "выключена")); return; }
             if (cmd.equals("PERF_NOW")) { Perf.now(op); op.done(true, "показатели"); return; }
             if (cmd.equals("PERF_HISTORY")) { Perf.history(op); op.done(true, "история показателей"); return; }
+            if (cmd.equals("PERF_FEEDBACK_META")) { Perf.feedbackMeta(op); op.done(true, "метаданные отчёта"); return; }
             if (cmd.equals("PERF_FREE")) { Perf.free(op); return; }
             if (cmd.equals("PERF_SYSLOG_STATUS")) { op.kv("SYSLOG_ACTIVE", debugSyslog != null && debugSyslog.isAlive() ? "1" : "0"); op.done(true, "журнал диагностики"); return; }
             if (cmd.equals("PERF_SYSLOG_ON")) { startDebugSyslog(op); return; }

@@ -57,11 +57,14 @@ public class MainActivity extends Activity {
     TextView debugLogInfo;
     Button debugLogButton;
     volatile boolean running;
-    int exportRequest;
+    private static final int EXPORT_FEEDBACK = 18;
+    private FeedbackReport pendingFeedback;
 
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
+        if (b != null && b.getString("feedback_csv") != null && b.getString("feedback_report") != null)
+            pendingFeedback = new FeedbackReport(b.getString("feedback_report"), b.getString("feedback_csv"));
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(BG);
@@ -86,6 +89,7 @@ public class MainActivity extends Activity {
         historyRow.addView(button("История 7 дней", new View.OnClickListener() {
             public void onClick(View v) { showHistory(); }
         }));
+        historyRow.addView(button("Сообщить о проблеме", v -> showFeedback()));
         root.addView(historyRow);
 
         LinearLayout diagnostics = new LinearLayout(this);
@@ -229,6 +233,66 @@ public class MainActivity extends Activity {
         }, "perf-history-read").start();
     }
 
+    void showFeedback() {
+        Toast.makeText(this, "Подготавливаю локальный отчёт…", Toast.LENGTH_SHORT).show();
+        new Thread(() -> {
+            String startup = one(call("PERF_FEEDBACK_META"), "STARTUP_SNAPSHOT_UPTIME_SEC");
+            FeedbackReport report = FeedbackReport.create(startup, historyRows());
+            ui.post(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                TextView body = text(report.preview(), 18, 0xFFCFD8DC);
+                body.setPadding(24, 20, 24, 20);
+                ScrollView scroll = new ScrollView(this);
+                scroll.setFocusable(true);
+                scroll.addView(body);
+                new AlertDialog.Builder(this).setTitle("Предпросмотр отчёта")
+                        .setView(scroll).setNegativeButton("Отмена", null)
+                        .setPositiveButton("Сохранить ZIP", (dialog, which) -> exportFeedback(report)).show();
+            });
+        }, "perf-feedback-preview").start();
+    }
+
+    void exportFeedback(FeedbackReport report) {
+        Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("application/zip");
+        intent.putExtra(Intent.EXTRA_TITLE, "panadonik-feedback.zip");
+        pendingFeedback = report;
+        try { startActivityForResult(intent, EXPORT_FEEDBACK); }
+        catch (Exception e) {
+            pendingFeedback = null;
+            Toast.makeText(this, "Не удалось открыть выбор файла", Toast.LENGTH_LONG).show();
+        }
+    }
+
+    @Override protected void onSaveInstanceState(Bundle state) {
+        super.onSaveInstanceState(state);
+        if (pendingFeedback != null) {
+            state.putString("feedback_report", pendingFeedback.report);
+            state.putString("feedback_csv", pendingFeedback.csv);
+        }
+    }
+
+    void saveFeedback(int resultCode, Intent data) {
+        FeedbackReport report = pendingFeedback;
+        pendingFeedback = null;
+        if (resultCode != RESULT_OK || report == null || data == null || data.getData() == null) return;
+        Uri uri = data.getData();
+        new Thread(() -> {
+            String status;
+            try {
+                java.io.OutputStream dest = getContentResolver().openOutputStream(uri, "wt");
+                if (dest == null) throw new IOException("Файл недоступен");
+                try (java.io.OutputStream out = dest) { report.writeZip(out); }
+                status = "Отчёт сохранён. Ничего не отправлено.";
+            } catch (IOException | RuntimeException e) {
+                status = "Не удалось сохранить отчёт";
+            }
+            final String result = status;
+            ui.post(() -> Toast.makeText(this, result, Toast.LENGTH_LONG).show());
+        }, "perf-feedback-export").start();
+    }
+
     void exportHistory() {
         Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
         intent.addCategory(Intent.CATEGORY_OPENABLE);
@@ -241,6 +305,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == EXPORT_FEEDBACK) { saveFeedback(resultCode, data); return; }
         if (requestCode != 17 || resultCode != RESULT_OK || data == null) return;
         final Uri uri = data.getData();
         new Thread(new Runnable() {
