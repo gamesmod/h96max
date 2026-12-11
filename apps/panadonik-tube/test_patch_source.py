@@ -30,8 +30,8 @@ android {
 """
         result = transform("smarttubetv/build.gradle", s)
         self.assertIn(LOCK["applicationId"], result)
-        self.assertIn("versionCode 2557", result)
-        self.assertIn('versionName "32.63-cn-20261008-r101-panadonik.4"', result)
+        self.assertIn("versionCode 2558", result)
+        self.assertIn('versionName "32.63-cn-20261008-r101-panadonik.5"', result)
         self.assertIn('resConfigs "ru", "en"', result)
         self.assertNotIn("'x86'", result)
         self.assertNotIn("com.google.gms", result)
