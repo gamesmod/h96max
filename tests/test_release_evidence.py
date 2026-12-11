@@ -205,6 +205,10 @@ class ReleaseChannelEvidenceTests(unittest.TestCase):
         workflow = (ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
         self.assertIn('Using committed release notes', workflow)
         self.assertIn('release/notes/$version.txt', workflow)
+        self.assertIn('release/notes/$version.md', workflow)
+        builder = (ROOT / "tools/build-release.sh").read_text(encoding="utf-8")
+        self.assertIn('release/notes/$V.md', builder)
+        self.assertIn('release/notes/$V.txt', builder)
 
     def test_update_notes_keep_multiline_text_over_line_protocol(self):
         daemon = (ROOT / "apps/tvboxd/src/org/tvbox/daemon/Main.java").read_text(encoding="utf-8")

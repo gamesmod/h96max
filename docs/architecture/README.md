@@ -10,7 +10,7 @@
 
 ## Процесс подготовки образа (кратко)
 
-1. Подготовить входы: очищенная база A12 (`dl/a12` / LFS или `update.img`), firmware Wi‑Fi/BT из A9, ключи `secrets/`, сторонние APK, changelog `release/notes/<версия>.txt`.
+1. Подготовить входы: очищенная база A12 (`dl/a12` / LFS или `update.img`), firmware Wi‑Fi/BT из A9, ключи `secrets/`, сторонние APK, changelog `release/notes/<версия>.md` (`.txt` для прежних выпусков).
 2. Запустить `tools/build-release.sh`: SDK → сборка своих APK/JAR → `MEDIA=emmc ./build-sd.sh` → подписанный OTA и `Panadonik-<версия>-emmc-clean-install.zip`.
 3. Проверить кандидата: SHA-256, подпись OTA, `check-image-wifi-secrets.py`, автотесты/IPTV.
 4. Пройти аппаратную приёмку и заполнить `docs/release-qa/<версия>.*`.

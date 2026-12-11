@@ -157,7 +157,9 @@ jobs:
           set -euo pipefail
           version="$(sed -n 's/^ro.tvbox.release=//p' build-sd.sh)"
           mkdir -p release/notes
-          if [ -s "release/notes/$version.txt" ]; then
+          if [ -s "release/notes/$version.md" ]; then
+            echo "Using committed Markdown release notes"
+          elif [ -s "release/notes/$version.txt" ]; then
             echo "Using committed release notes"
           elif [ -s "docs/release-notes/$version.md" ]; then
             cp "docs/release-notes/$version.md" "release/notes/$version.txt"
@@ -169,7 +171,7 @@ jobs:
               git log --no-merges --pretty=format:'- %s (%h)' -20 "$GITHUB_SHA" > "release/notes/$version.txt"
             fi
           fi
-          test -s "release/notes/$version.txt"
+          test -s "release/notes/$version.md" -o -s "release/notes/$version.txt"
 
       - name: Build and verify a public IPTV list
         run: |
@@ -421,6 +423,12 @@ jobs:
             printf '%s\n' '## Тестовый выпуск' '' 'Аппаратная приёмка этого OTA не подтверждена. Используйте только на тестовой совместимой H96 Max. OTA очищает пользовательские данные. Стабильный канал не обновляется. Для dev нет квоты stable в 20 каналов 18+; остальные проверки IPTV проходят.' > /tmp/promotion-release-notes.md
           else
             python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print("## Анализ безопасности\n\n" + d["security_analysis"]["summary"])' "$EVIDENCE" > /tmp/promotion-release-notes.md
+          fi
+          notes_src="release/notes/$version.md"
+          [ -s "$notes_src" ] || notes_src="release/notes/$version.txt"
+          if [ -s "$notes_src" ]; then
+            printf '\n' >> /tmp/promotion-release-notes.md
+            cat "$notes_src" >> /tmp/promotion-release-notes.md
           fi
           gh release create "$TAG" \
             "release/updates/emmc/tvbox-update-$version-emmc.zip" \
