@@ -26,6 +26,10 @@ class QaEvidenceLinkTests(unittest.TestCase):
 
     def test_source_commit_exists_in_git(self):
         sha = self.data["candidate"]["source_commit"]
+        shallow = subprocess.run(["git", "rev-parse", "--is-shallow-repository"],
+                                 cwd=ROOT, capture_output=True, text=True).stdout.strip()
+        if shallow == "true":
+            self.skipTest("shallow checkout: commit object not present locally")
         proc = subprocess.run(["git", "cat-file", "-e", sha + "^{commit}"],
                               cwd=ROOT, capture_output=True)
         self.assertEqual(0, proc.returncode, sha)
