@@ -29,16 +29,17 @@ import java.util.List;
 
 /** Показывает один QR-код за раз с выбором службы и сетевого интерфейса. */
 public class MainActivity extends Activity {
-    // Последние два поля: пакет приложения на приставке и его короткое имя.
+    // Поля: имя, порт, пакет приложения на приставке, короткое имя, путь QR (диалог добавления для TorrServer).
     static final String[][] SERVICES = {
-        {"TorrServer", "8090", "", ""},
-        {"VLC — удалённый доступ", "8443", "org.videolan.vlc", "VLC"}
+        {"TorrServer", "8090", "", "", "add"},
+        {"VLC — удалённый доступ", "8443", "org.videolan.vlc", "VLC", ""}
     };
+    static final String VLC = "org.videolan.vlc";
     final List<String[]> addresses = new ArrayList<>(), services = new ArrayList<>();
     Spinner network, service;
     ImageView image;
     TextView url, hint;
-    Button launch;
+    Button launch, watch;
     volatile int scanId;
 
     @Override public void onCreate(Bundle b) {
@@ -62,6 +63,13 @@ public class MainActivity extends Activity {
         root.addView(launch, new LinearLayout.LayoutParams(-1, dp(52)));
         launch.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) { launchSelectedApp(); }
+        });
+        watch = new Button(this);
+        watch.setText("Смотреть на ТВ");
+        watch.setVisibility(View.GONE);
+        root.addView(watch, new LinearLayout.LayoutParams(-1, dp(52)));
+        watch.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { watchOnTv(); }
         });
         image = new ImageView(this);
         image.setScaleType(ImageView.ScaleType.CENTER);
@@ -117,15 +125,17 @@ public class MainActivity extends Activity {
         final String host=addresses.get(n)[1], port=services.get(s)[1];
         final String pkg=services.get(s)[2];
         final String appName=services.get(s)[3];
+        final String qrPath=services.get(s).length > 4 ? services.get(s)[4] : "";
         launch.setVisibility(pkg.isEmpty() ? View.GONE : View.VISIBLE);
         if (!pkg.isEmpty()) launch.setText("Запустить " + appName + " на приставке");
+        watch.setVisibility("TorrServer".equals(services.get(s)[0]) ? View.VISIBLE : View.GONE);
         if (port.isEmpty()) {
             url.setText("У службы нет сетевого адреса");
             image.setImageDrawable(null);
             hint.setText("Выберите службу с доступным сетевым адресом.");
             return;
         }
-        final String link=(pkg.equals("org.videolan.vlc") ? "https://" : "http://")+host+":"+port+"/";
+        final String link=(pkg.equals(VLC) ? "https://" : "http://")+host+":"+port+"/"+(qrPath.isEmpty() ? "" : qrPath);
         url.setText(link);
         final int size=Math.min(image.getWidth(),image.getHeight())-dp(16);
         final int id=++scanId;
@@ -164,6 +174,69 @@ public class MainActivity extends Activity {
             hint.setText("Запущено приложение для выбранной службы: " + appName + ". QR ведёт к её сетевому адресу.");
         } catch (Exception e) {
             Toast.makeText(this, "Не удалось запустить " + appName + " (" + pkg + ")", Toast.LENGTH_LONG).show();
+        }
+    }
+
+    /** «Смотреть на ТВ»: последний добавленный торрент TorrServer открывается во VLC на приставке. */
+    void watchOnTv() {
+        int n = network.getSelectedItemPosition(), s = service.getSelectedItemPosition();
+        if (n < 0 || n >= addresses.size() || s < 0 || s >= services.size()) return;
+        final String host = addresses.get(n)[1], port = services.get(s)[1];
+        hint.setText("Ищу последний торрент на TorrServer…");
+        new Thread(new Runnable() {
+            public void run() {
+                try {
+                    String stream = latestTorrentStream(host, port);
+                    if (stream == null) throw new IllegalStateException("нет добавленных торрентов");
+                    openInVlc(stream);
+                    runOnUiThread(new Runnable() { public void run() {
+                        hint.setText("Открываю «Смотреть на ТВ» во VLC: " + stream);
+                    } });
+                } catch (final Exception e) {
+                    runOnUiThread(new Runnable() { public void run() {
+                        hint.setText("Не удалось получить торрент: " + e.getMessage());
+                    } });
+                }
+            }
+        }).start();
+    }
+
+    /** GET http://host:port/torrents → stream URL последнего торрента или null. */
+    static String latestTorrentStream(String host, String port) throws Exception {
+        java.net.URL u = new java.net.URL("http://" + host + ":" + port + "/torrents");
+        java.net.HttpURLConnection c = (java.net.HttpURLConnection) u.openConnection();
+        c.setConnectTimeout(3000);
+        c.setReadTimeout(5000);
+        try {
+            java.io.BufferedReader in = new java.io.BufferedReader(
+                    new java.io.InputStreamReader(c.getInputStream(), "UTF-8"));
+            StringBuilder sb = new StringBuilder();
+            for (String l; (l = in.readLine()) != null; ) sb.append(l);
+            org.json.JSONArray list = new org.json.JSONArray(sb.toString());
+            String best = null;
+            long bestDate = -1;
+            for (int i = 0; i < list.length(); i++) {
+                org.json.JSONObject t = list.getJSONObject(i);
+                long date = t.optLong("date", t.optLong("added", -1));
+                String id = t.optString("hash", t.optString("id", ""));
+                if (id.isEmpty()) continue;
+                if (date >= bestDate) { bestDate = date; best = id; }
+            }
+            return best == null ? null : "http://" + host + ":" + port + "/stream/" + best;
+        } finally {
+            c.disconnect();
+        }
+    }
+
+    private void openInVlc(String streamUrl) {
+        Intent i = new Intent(Intent.ACTION_VIEW);
+        i.setDataAndType(android.net.Uri.parse(streamUrl), "video/*");
+        i.setPackage(VLC);
+        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        try {
+            startActivity(i);
+        } catch (Exception e) {
+            Toast.makeText(this, "VLC не найден: " + e.getMessage(), Toast.LENGTH_LONG).show();
         }
     }
 
