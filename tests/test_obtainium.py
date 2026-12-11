@@ -46,3 +46,46 @@ class ObtainiumTests(unittest.TestCase):
             source.write_text(json.dumps(apps))
             with self.assertRaisesRegex(ValueError, 'Panadonik apps'):
                 module.prepare(source, dest)
+
+    def _manifest_apk_packages(self):
+        manifest = json.loads((ROOT / 'tools/third-party-apps.json').read_text())
+        return {e['id'] for e in manifest['items'] if e['dest'].startswith('dl/apk/')}
+
+    def _registered_packages(self):
+        apps = json.loads((ROOT / 'obtainium-apps.json').read_text())
+        return {a['id'] for a in apps}
+
+    def test_all_manifest_apks_registered_without_manual_import(self):
+        manifest_apks = self._manifest_apk_packages()
+        registered = self._registered_packages()
+        self.assertEqual(manifest_apks, registered)
+
+    def test_obtainium_tracks_itself(self):
+        self.assertIn('dev.imranr.obtainium', self._registered_packages())
+
+    def test_committed_sources_exclude_own_apps(self):
+        for package in self._registered_packages() | self._manifest_apk_packages():
+            self.assertFalse(package.startswith('org.tvbox.'), package)
+
+    def test_seed_files_named_by_package_with_v174_schema(self):
+        with tempfile.TemporaryDirectory() as d:
+            module.prepare(ROOT / 'obtainium-apps.json', d)
+            for p in Path(d).glob('*.json'):
+                record = json.loads(p.read_text())
+                self.assertEqual(record['id'] + '.json', p.name)
+                self.assertTrue(record['url'].startswith('https://'))
+                self.assertIsNone(record['installedVersion'])
+                self.assertIsNone(record['lastUpdateCheck'])
+                self.assertEqual([['placeholder', 'placeholder']], json.loads(record['apkUrls']))
+
+    def test_firstboot_seed_contract(self):
+        firstboot = (ROOT / 'overlay/vendor/bin/tvbox-firstboot.sh').read_text(encoding='utf-8')
+        build = (ROOT / 'build-sd.sh').read_text(encoding='utf-8')
+        self.assertIn('/sdcard/Android/data/dev.imranr.obtainium/files/app_data', firstboot)
+        self.assertIn('appops set dev.imranr.obtainium REQUEST_INSTALL_PACKAGES allow', firstboot)
+        self.assertIn('case "${seed##*/}" in org.tvbox.*.json) continue;; esac', firstboot)
+        self.assertIn('[ -e "$O/${seed##*/}" ] && continue', firstboot)
+        self.assertIn('cp "$seed" "$O/${seed##*/}.tmp" && mv "$O/${seed##*/}.tmp" "$O/${seed##*/}"', firstboot)
+        self.assertIn('rm -f "$O/$p.json"', firstboot)
+        self.assertIn('tools/prepare-obtainium.py', build)
+        self.assertIn('obtainium-seed', build)
