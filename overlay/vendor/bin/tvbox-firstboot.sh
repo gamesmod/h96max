@@ -353,4 +353,7 @@ fi
 pm disable com.mbx.settingsmbox/.OobeActivity >/dev/null 2>&1
 # Показать поверх экрана запуска краткую сводку ресурсов с временными метками; TV Launcher остаётся HOME-приложением.
 /vendor/bin/tvbox-startup-summary.sh &
+# Структурированное событие для tvboxd: очередь events-in, служба читает её при старте и размещает в events.jsonl.
+mkdir -p /data/vendor/tvbox/events-in
+printf 'boot_complete firstboot stage=done\n' > /data/vendor/tvbox/events-in/001-firstboot.event
 echo "done"
