@@ -113,39 +113,41 @@ class Perf {
     private static final Object historyLock = new Object();
 
     static void startHistory() {
-        Thread sampler = new Thread(() -> {
-            long[][] previous = readStat();
-            long lastPrune = -1;
-            while (!Thread.currentThread().isInterrupted()) {
-                try { Thread.sleep(HISTORY_PERIOD_MS); }
-                catch (InterruptedException stopped) { return; }
-                long[][] current = readStat();
-                int cpu = historyCpu(previous, current);
-                previous = current;
-                long epoch = System.currentTimeMillis() / 1000;
-                long[] memory = meminfo();
-                // Only numeric metrics are stored. No processes, device identifiers, IPs, or raw logs.
-                if (cpu < 0 || memory[0] <= 0 || epoch < 1577836800L) continue;
-                String row = String.format(Locale.US, "%d,%.2f,%d,%d,%d,%d,%d", epoch,
-                        num(Main.read(TEMP)) / 100 / 10.0, cpu, gpuLoad(),
-                        Math.max(0, memory[0] - memory[1]) / 1024, memory[0] / 1024,
-                        num(Main.read(CPU_FREQ)) / 1000);
-                try {
-                    synchronized (historyLock) {
-                        long monotonic = android.os.SystemClock.elapsedRealtime();
-                        if (lastPrune < 0 || monotonic - lastPrune >= 6L * 60 * 60 * 1000
-                                || HISTORY.length() + row.length() + 2 > HISTORY_MAX_BYTES) {
-                            pruneHistory(epoch);
-                            lastPrune = monotonic;
+        Thread sampler = new Thread(new Runnable() {
+            public void run() {
+                long[][] previous = readStat();
+                long lastPrune = -1;
+                while (!Thread.currentThread().isInterrupted()) {
+                    try { Thread.sleep(HISTORY_PERIOD_MS); }
+                    catch (InterruptedException stopped) { return; }
+                    long[][] current = readStat();
+                    int cpu = historyCpu(previous, current);
+                    previous = current;
+                    long epoch = System.currentTimeMillis() / 1000;
+                    long[] memory = meminfo();
+                    // Only numeric metrics are stored. No processes, device identifiers, IPs, or raw logs.
+                    if (cpu < 0 || memory[0] <= 0 || epoch < 1577836800L) continue;
+                    String row = String.format(Locale.US, "%d,%.2f,%d,%d,%d,%d,%d", epoch,
+                            num(Main.read(TEMP)) / 100 / 10.0, cpu, gpuLoad(),
+                            Math.max(0, memory[0] - memory[1]) / 1024, memory[0] / 1024,
+                            num(Main.read(CPU_FREQ)) / 1000);
+                    try {
+                        synchronized (historyLock) {
+                            long monotonic = android.os.SystemClock.elapsedRealtime();
+                            if (lastPrune < 0 || monotonic - lastPrune >= 6L * 60 * 60 * 1000
+                                    || HISTORY.length() + row.length() + 2 > HISTORY_MAX_BYTES) {
+                                pruneHistory(epoch);
+                                lastPrune = monotonic;
+                            }
+                            boolean empty = HISTORY.length() == 0;
+                            try (BufferedWriter out = new BufferedWriter(new FileWriter(HISTORY, true))) {
+                                if (empty) { out.write(HISTORY_HEADER); out.newLine(); }
+                                out.write(row); out.newLine();
+                            }
                         }
-                        boolean empty = HISTORY.length() == 0;
-                        try (BufferedWriter out = new BufferedWriter(new FileWriter(HISTORY, true))) {
-                            if (empty) { out.write(HISTORY_HEADER); out.newLine(); }
-                            out.write(row); out.newLine();
-                        }
+                    } catch (IOException e) {
+                        android.util.Log.w("tvboxd-perf", "Не удалось записать историю показателей", e);
                     }
-                } catch (IOException e) {
-                    android.util.Log.w("tvboxd-perf", "Не удалось записать историю показателей", e);
                 }
             }
         }, "tvboxd-perf-history");
