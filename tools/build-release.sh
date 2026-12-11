@@ -1,6 +1,6 @@
 #!/bin/bash
 # Full release build from scratch (version = ro.tvbox.release in build-sd.sh):
-#   tools/build-release.sh            # needs release/notes/VERSION.txt (changelog, shown in "Установка")
+#   tools/build-release.sh            # needs release/notes/VERSION.md (preferred) or VERSION.txt (changelog, shown in "Установка")
 # Steps: stock inputs (extract-vendor-blobs / LFS) → toolchain → own apps/jars → OTA helper →
 #        clean build/ → eMMC image → release/VERSION/emmc + signed OTA.
 # Стоковые входы: Git LFS или TVBOX_UPDATE_IMG=/path/update.img (см. tools/prepare-build-inputs.sh).
@@ -8,8 +8,9 @@
 set -euo pipefail
 R=$(cd "$(dirname "$0")/.." && pwd); cd $R
 V=$(grep '^ro.tvbox.release=' build-sd.sh | cut -d= -f2)
-NOTES=release/notes/$V.txt
-[ -f $NOTES ] || { echo "missing $NOTES"; exit 1; }
+if [ -f "release/notes/$V.md" ]; then NOTES="release/notes/$V.md";
+elif [ -f "release/notes/$V.txt" ]; then NOTES="release/notes/$V.txt";
+else echo "missing release/notes/$V.md (or $V.txt for releases up to 0.4.14)"; exit 1; fi
 [ -e release/$V ] && { echo "release/$V already exists"; exit 1; }
 for f in secrets/tvbox-key.pem secrets/tvbox-cert.pem secrets/ota-key.pem secrets/ota-cert.pem; do
     [ -f $f ] || { echo "missing $f"; exit 1; }; done

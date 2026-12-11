@@ -70,7 +70,7 @@ SmartTube-CN не используется как готовый сторонн�
 |---|---|
 | Заставка `media/bootanimation.zip` | `python3 -I tools/mkbootanim.py media/bootanimation.zip`; статичная карточка устройства, один кадр, без маркировки 4K |
 | Список каналов `overlay/system/etc/tvbox/iptv.m3u` | `python3 -I tools/iptv-merge.py` (источники: `tools/iptv-sources.txt`; проверка логотипов и потоков); `python3 -I tools/iptv-verify.py overlay/system/etc/tvbox/iptv.m3u --report diagnostics/iptv-verify.csv` — отчёт о доступности и дублях |
-| eMMC OTA-пакет | `tools/release-ota.sh ВЕР release/notes/ВЕР.txt` (подпись `secrets/ota-key.pem`, `tools/mkota.py`); образ для SD не входит в релиз |
+| eMMC OTA-пакет | `tools/release-ota.sh ВЕР release/notes/ВЕР.md` (`.txt` для выпусков до 0.4.15; подпись `secrets/ota-key.pem`, `tools/mkota.py`); образ для SD не входит в релиз |
 | Помощник записи в recovery `ota/tvbox-flash` | `aarch64-linux-gnu-gcc -static -O2 -o ota/tvbox-flash ota/tvbox-flash.c` (шаг 3 build-release) |
 | Прошивка eMMC по USB (чистая установка) | `tools/flash-emmc-usb.sh release/ВЕР/emmc` — rkdeveloptool 1.32+pine64git20240226 (пакет Ubuntu `rkdeveloptool`, исходник https://github.com/rockchip-linux/rkdeveloptool), режим Loader, кабель A–A в OTG |
 | Ключи `secrets/*` | генерируются локально (openssl), в репозиторий не попадают |

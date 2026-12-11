@@ -248,7 +248,7 @@ def page_build() -> Diagram:
     d.sec("secrets/\ntvbox + ota\nkey/cert", 430, 40, 150, 70, parent=inp)
     d.box("apps/*/\nисходники Panadonik", 600, 40, 180, 70, P, PS, parent=inp)
     d.ext("Сторонние APK\nthird-party-apps.json", 800, 40, 200, 70, parent=inp)
-    d.warn("release/notes/ВЕР.txt\nchangelog", 1020, 40, 190, 70, parent=inp)
+    d.warn("release/notes/ВЕР.md\nchangelog", 1020, 40, 190, 70, parent=inp)
     d.ext("IPTV sources\niptv-merge + verify", 1230, 40, 180, 70, parent=inp)
 
     y = 250

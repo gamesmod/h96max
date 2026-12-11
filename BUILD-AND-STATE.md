@@ -6,7 +6,7 @@
 
 - Платформа: H96 Max RK3318/RK3328, проверенная синяя плата, вендорский Android 12 / Linux 4.19.232. Происхождение компонентов — [COMPONENTS.md](COMPONENTS.md).
 - Использовать Linux-хост с Git LFS, SDK и утилитами из `tools/setup-sdk.sh` и [AGENTS.md](AGENTS.md); CI требует не менее 18 GB свободного места. Дисковая подкачка запрещена. Tube дополнительно требует JDK 17, SDK API 34, Build Tools 30.0.3 и NDK 21.0.6113669 ([инструкция](apps/panadonik-tube/README.md)).
-- Входы: очищенные стоковые разделы из Git LFS, firmware Wi-Fi/BT из A9, закреплённые сторонние APK и системные компоненты из `tools/third-party-apps.json`, прежние ключи подписи в `secrets/`, заметки `release/notes/<версия>.txt`. При необходимости подготовить входы из исходного `update.img` командой `tools/prepare-build-inputs.sh --update /path/to/update.img`.
+- Входы: очищенные стоковые разделы из Git LFS, firmware Wi-Fi/BT из A9, закреплённые сторонние APK и системные компоненты из `tools/third-party-apps.json`, прежние ключи подписи в `secrets/`, заметки `release/notes/<версия>.md` (для выпусков до 0.4.15 — `.txt`). При необходимости подготовить входы из исходного `update.img` командой `tools/prepare-build-inputs.sh --update /path/to/update.img`.
 
 ```bash
  git lfs pull
