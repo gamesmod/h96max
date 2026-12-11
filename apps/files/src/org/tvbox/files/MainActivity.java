@@ -50,7 +50,7 @@ public class MainActivity extends Activity {
     private boolean root, picking;
     private String clipPath;
     private boolean clipMove;
-    private final List<String> focusStack = new ArrayList<String>();
+    private long okDownAt;
 
     @Override
     protected void onCreate(Bundle b) {
@@ -131,7 +131,7 @@ public class MainActivity extends Activity {
                         adapter.notifyDataSetChanged();
                         title.setText((picking ? "Файлы · выбор файла" : "Файлы") + (root ? "  ·  root" : "  ·  без root"));
                         pathView.setText(path);
-                        status.setText(r.ok ? r.entries.size() + " объектов   ·   OK — открыть, MENU — действия, BACK — назад" : "Ошибка: " + r.message);
+                        status.setText(r.ok ? r.entries.size() + " объектов   ·   OK — открыть, длинный OK или MENU — действия, BACK — назад" : "Ошибка: " + r.message);
                         int sel = 0;
                         if (focus != null) for (int k = 0; k < entries.size(); k++) if (entries.get(k).name.equals(focus)) sel = k;
                         list.setSelection(sel);
@@ -169,7 +169,18 @@ public class MainActivity extends Activity {
     public boolean onKeyDown(int code, KeyEvent ev) {
         if (code == KeyEvent.KEYCODE_BACK) { up(); return true; }
         if (code == KeyEvent.KEYCODE_MENU || code == KeyEvent.KEYCODE_INFO) { actions(list.getSelectedItemPosition()); return true; }
+        if (code == KeyEvent.KEYCODE_ENTER || code == KeyEvent.KEYCODE_DPAD_CENTER) okDownAt = ev.getEventTime();
         return super.onKeyDown(code, ev);
+    }
+
+    @Override
+    public boolean onKeyUp(int code, KeyEvent ev) {
+        // Long OK opens the actions menu instead of activating the row.
+        if ((code == KeyEvent.KEYCODE_ENTER || code == KeyEvent.KEYCODE_DPAD_CENTER) && ev.getEventTime() - okDownAt >= 600) {
+            actions(list.getSelectedItemPosition());
+            return true;
+        }
+        return super.onKeyUp(code, ev);
     }
 
     // ------------------------------------------------------------------ opening
@@ -241,10 +252,35 @@ public class MainActivity extends Activity {
     }
 
     private void paste() {
-        String src = clipPath;
-        boolean move = clipMove;
-        if (move) clipPath = null;
+        final String src = clipPath;
+        final boolean move = clipMove;
+        final String dest = child(new File(src).getName());
+        new Thread(new Runnable() {
+            public void run() {
+                final boolean exists = Root.run("FS_STAT " + dest).ok;
+                runOnUiThread(new Runnable() {
+                    public void run() {
+                        if (move) clipPath = null;
+                        if (exists) confirmOverwrite(src, move, dest); else doPaste(src, move);
+                    }
+                });
+            }
+        }).start();
+    }
+
+    private void doPaste(String src, boolean move) {
         command((move ? "FS_MOVE " : "FS_COPY ") + src + "\t" + path, new File(src).getName());
+    }
+
+    private void confirmOverwrite(final String src, final boolean move, String dest) {
+        new AlertDialog.Builder(this)
+                .setTitle("Перезаписать «" + new File(dest).getName() + "»?")
+                .setMessage("Файл уже существует в папке назначения и будет заменён.")
+                .setPositiveButton("Заменить", new DialogInterface.OnClickListener() {
+                    public void onClick(DialogInterface d, int w) { doPaste(src, move); }
+                })
+                .setNegativeButton("Отмена", null)
+                .show();
     }
 
     private void confirmDelete(final String p, String name) {
