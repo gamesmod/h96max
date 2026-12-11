@@ -3,9 +3,9 @@
   "channel": "dev",
   "hardware_acceptance": "not_verified",
   "candidate": {
-    "actions_run_id": 48582838261,
-    "source_commit": "d1a5af0f23dbe26d92d78e4d796b280b26a17194",
-    "ota_sha256": "cf55a1232b3cc9d5ea67cc8cd4bab95ab15c8978c858240ab04a922036e6f202"
+    "actions_run_id": 48790486055,
+    "source_commit": "626cff6f49547be6ec3b4d320762997ae1aed1f2",
+    "ota_sha256": "ad367b8d329737bfae2be2b1f5261dbab13228898af1d420fc485cba5e3bdcd7"
   },
   "limitations": [
     "Аппаратная приёмка и проверка воспроизведения Tube не подтверждены.",
