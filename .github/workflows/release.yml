@@ -342,11 +342,24 @@ jobs:
             tag_version="${tag#v}"
           fi
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          test "$tag_version" = "$version"
+          retry_0414=false
+          if [[ "$tag" == dev-v0.4.14-r2 ]]; then
+            test "$version" = 0.4.14
+            test "$GITHUB_REF" = refs/heads/publish-dev/dev-v0.4.14-r2
+            retry_0414=true
+          else
+            test "$tag_version" = "$version"
+          fi
           if [[ "$GITHUB_REF" == refs/heads/* ]]; then
             test "$channel" = dev
-            git fetch --no-tags origin master
-            test "$(git rev-parse FETCH_HEAD)" = "$GITHUB_SHA"
+            if "$retry_0414"; then
+              # This one-time retry may change only this workflow, not the tested sources.
+              test "$(git show -s --format=%P "$GITHUB_SHA")" = d248acfceb142729de939af9593247b1231c3177
+              git diff --quiet "$GITHUB_SHA^" "$GITHUB_SHA" -- . ':(exclude).github/workflows/release.yml'
+            else
+              git fetch --no-tags origin master
+              test "$(git rev-parse FETCH_HEAD)" = "$GITHUB_SHA"
+            fi
             if git ls-remote --exit-code --tags origin "refs/tags/$tag"; then
               echo "Release tag already exists; use the existing tag." >&2
               exit 1
@@ -358,6 +371,11 @@ jobs:
           read -r run_id source_sha < /tmp/candidate-selection
           git merge-base --is-ancestor "$source_sha" "$GITHUB_SHA"
           exclusions=(':(exclude)docs/release-qa/**')
+          if "$retry_0414"; then
+            test "$run_id" = 48790486055
+            test "$source_sha" = 626cff6f49547be6ec3b4d320762997ae1aed1f2
+            exclusions+=(':(exclude).github/workflows/release.yml')
+          fi
           # One-time promotion of the exact 0.4.12 OTA built before this policy change.
           if [[ "$channel" == dev && "$version" == 0.4.12 && "$source_sha" == 256fa62ba9bbfade81aeb131e24d5918f9cfe5c4 && "$run_id" == 47536601586 ]]; then
             exclusions+=(':(exclude).github/workflows/release.yml' ':(exclude)AGENTS.md' ':(exclude)docs/AGENTS-REFERENCE.md' ':(exclude)docs/release-quality-gate.md' ':(exclude)README.md' ':(exclude)tests/test_release_evidence.py' ':(exclude)tests/test_release_promotion.py')
