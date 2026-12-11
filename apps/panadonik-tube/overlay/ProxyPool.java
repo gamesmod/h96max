@@ -25,11 +25,29 @@ final class ProxyPool {
         active = null;
     }
     synchronized Gateway.Upstream current(){return active;}
+    /** ByeDPI is the primary route: a validated dpi entry outranks any healthy proxy entry. */
+    synchronized boolean hasDpi(long now){
+        for(Entry e:good.values())
+            if(e.until>now && e.proxy.protocol.equals("dpi")) return true;
+        return false;
+    }
+    private Entry bestDpi(long now){
+        Entry best=null;
+        for(Entry e:good.values())
+            if(e.until>now && e.proxy.protocol.equals("dpi") && (best==null||e.score()>best.score())) best=e;
+        return best;
+    }
     synchronized Gateway.Upstream choose(long now){
         good.values().removeIf(e->e.until<=now);
         blocked.values().removeIf(t->t<=now);
         Entry current=active==null?null:good.get(active.toString());
-        if(current!=null){active=current.proxy;return active;}
+        if(current!=null){
+            if(!current.proxy.protocol.equals("dpi")){
+                Entry dpi=bestDpi(now);
+                if(dpi!=null){active=dpi.proxy;return active;}
+            }
+            active=current.proxy;return active;
+        }
         active=null;
         Entry best=null;
         for(Entry e:good.values())

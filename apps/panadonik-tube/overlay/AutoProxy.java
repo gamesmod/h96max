@@ -14,7 +14,7 @@ import java.util.List;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicBoolean;
 
-/** Selects a backup for anonymous media. The player starts on the direct connection. */
+/** ByeDPI is the primary media route once validated; public proxies stay backups. The player starts direct only until the first probe. */
 public final class AutoProxy {
     private static final String TAG = "PanadonikProxy";
     private static final int PARALLEL = 4;
@@ -59,8 +59,8 @@ public final class AutoProxy {
 
     public static synchronized String status(Context ctx) {
         Gateway.Upstream current = pool.current();
-        String route = current == null || !backupRequested || !enabled() ? "прямой"
-                : current.protocol.equals("dpi") ? "ByeDPI" : current.protocol;
+        String route = !enabled() || current == null ? "прямой"
+                : current.protocol.equals("dpi") ? "ByeDPI (основной)" : current.protocol;
         long time = now();
         if (!configured(ctx)) return "автоматический резерв выключен";
         if (local == null) return "прямой · резерв недоступен: локальный шлюз не запущен";
@@ -181,7 +181,8 @@ public final class AutoProxy {
             dpiFailureAt = 0;
             requestScan();
         }
-        if (!backupRequested || !selectBackup(time)) return false;
+        boolean dpiReady = pool.hasDpi(time);
+        if ((!backupRequested && !dpiReady) || !selectBackup(time)) return false;
         lastUsedBackup = pool.current();
         return true;
     }
@@ -286,7 +287,8 @@ public final class AutoProxy {
                 pool.offer(route, checkedAt, result.ms, result.mbps);
                 state.setDpiProfile(profile);
                 nextDpiProfile = profile;
-                if (backupRequested) selectBackup(checkedAt);
+                // A validated local ByeDPI route becomes active immediately: ByeDPI is the primary media route.
+                selectBackup(checkedAt);
             } else {
                 pool.fail(route, checkedAt);
                 dpi.stop();
