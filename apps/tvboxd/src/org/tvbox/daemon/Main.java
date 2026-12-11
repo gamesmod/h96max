@@ -49,6 +49,8 @@ public class Main {
     static final String POWER = "org.tvbox.power";           // may only use STATUS / REBOOT_EMMC
     static final String PERF = "org.tvbox.clean";            // "Производительность": only the PERF_* commands
     static final String FILES = "org.tvbox.files";           // "Файлы": only the FS_* root file commands (Files.java)
+    static final String IPTV = "org.tvbox.iptv";            // «ТВ-каналы»: only EVENT (structured diagnostics)
+    static final String TUBE = "org.tvbox.panadoniktube";    // Panadonik Tube: only EVENT (structured diagnostics)
     static final String EMMC_OK = STATE + "/emmc-verified";  // md5 of the image manifest the eMMC last matched
     static final String SD = "/dev/block/mmcblk0";
     static final byte[] EMMCBOOT_TAG = "TVBOX-EMMCBOOT".getBytes();   // sector 63 of the SD, see tvbox-sdboot.sh
@@ -101,6 +103,9 @@ public class Main {
         log("tvboxd started");
         startDebugSyslog(new Op(new PrintWriter(System.out, true)));
         Perf.startHistory();
+        Events.drainSpool();
+        Events.record("daemon_start", "tvboxd", "uptime_s",
+                String.valueOf(android.os.SystemClock.elapsedRealtime() / 1000));
         while (true) {
             final LocalSocket s = server.accept();
             new Thread(new Runnable() {
@@ -128,8 +133,9 @@ public class Main {
             out = new PrintWriter(new java.io.OutputStreamWriter(s.getOutputStream(), "UTF-8"), true);
             int uid = s.getPeerCredentials().getUid();
             boolean full = uid == 0 || uid == 2000 || uid == uidOf(INSTALLER), av = uid == uidOf(ANTIVIRUS), pw = uid == uidOf(POWER),
-                    pf = uid == uidOf(PERF), fs = uid == 0 || uid == 2000 || uid == uidOf(FILES);
-            if (!full && !av && !pw && !pf && !fs) {
+                    pf = uid == uidOf(PERF), fs = uid == 0 || uid == 2000 || uid == uidOf(FILES),
+                    iptv = uid == uidOf(IPTV), tube = uid == uidOf(TUBE);
+            if (!full && !av && !pw && !pf && !fs && !iptv && !tube) {
                 out.println("DONE fail доступ запрещён (uid " + uid + ")");
                 return;
             }
@@ -140,7 +146,8 @@ public class Main {
             if (cmd.startsWith("FS_") ? !fs
                     : !full && !(av && (cmd.startsWith("AV_") || cmd.equals("HYPATIA_UPDATE")))
                       && !(pw && (cmd.equals("STATUS") || cmd.equals("REBOOT_EMMC")))
-                      && !(pf && cmd.startsWith("PERF_"))) {
+                      && !(pf && (cmd.startsWith("PERF_") || cmd.equals("EVENT_HISTORY")))
+                      && !((iptv || tube || pf) && cmd.startsWith("EVENT "))) {
                 out.println("DONE fail команда недоступна этому приложению");
                 return;
             }
@@ -161,6 +168,8 @@ public class Main {
             if (cmd.equals("PERF_SYSLOG_OFF")) { stopDebugSyslog(); op.done(true, "подробный журнал выключен"); return; }
             if (cmd.equals("PERF_ZRAM")) { Perf.zramStatus(op); op.done(true, "сжатие памяти"); return; }
             if (cmd.startsWith("PERF_ZRAM_SET ")) { Perf.setZram(op, cmd.substring(14).trim()); return; }
+            if (cmd.equals("EVENT_HISTORY")) { Events.read(op); op.done(true, "события диагностики"); return; }
+            if (cmd.startsWith("EVENT ")) { Events.handle(cmd.substring(6).trim()); op.done(true, "событие записано"); return; }
             if (cmd.equals("SD_IMAGES")) { sdImages(op); return; }
             if (cmd.equals("URLS")) { for (String u : updateUrls()) op.kv("URL", u); op.done(true, "источники"); return; }
             if (cmd.startsWith("URL_ADD ")) { editUrls(cmd.substring(8).trim(), true); op.done(true, "добавлено"); return; }

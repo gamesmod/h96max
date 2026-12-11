@@ -240,7 +240,9 @@ public class MainActivity extends Activity {
         new Thread(new Runnable() {
             public void run() {
                 String startup = one(call("PERF_FEEDBACK_META"), "STARTUP_SNAPSHOT_UPTIME_SEC");
-            FeedbackReport report = FeedbackReport.create(startup, historyRows());
+                List<String> events = call("EVENT_HISTORY").get("EVENT");
+                if (events == null) events = java.util.Collections.emptyList();
+            FeedbackReport report = FeedbackReport.create(startup, historyRows(), events);
             ui.post(new Runnable() {
                 public void run() {
                 if (isFinishing() || isDestroyed()) return;

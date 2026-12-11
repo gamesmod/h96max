@@ -617,8 +617,10 @@ public class MainActivity extends Activity {
     }
 
     void play(String url, String name, String channelId) {
+        String detail = "epg_id=" + safeLogValue(channelId) + " scheme=" + safeScheme(url);
+        tvboxdEvent("iptv_attempt", detail);
         if (iptvDebugEnabled()) {
-            iptvLog("playback_selected", "epg_id=" + safeLogValue(channelId) + " scheme=" + safeScheme(url));
+            iptvLog("playback_selected", detail);
         }
         if (nativePlayerTestEnabled()) {
             Intent nativePlayer = new Intent(this, NativePlaybackActivity.class);
@@ -627,6 +629,7 @@ public class MainActivity extends Activity {
             nativePlayer.putExtra("title", name);
             startActivity(nativePlayer);
             iptvLog("playback_handoff", "target=android_mediaplayer scheme=" + safeScheme(url));
+            tvboxdEvent("iptv_result", "target=android_mediaplayer scheme=" + safeScheme(url) + " ok=1");
             return;
         }
         Intent i = new Intent(Intent.ACTION_VIEW);
@@ -636,17 +639,37 @@ public class MainActivity extends Activity {
         try {
             startActivity(i);
             iptvLog("playback_handoff", "target=vlc scheme=" + safeScheme(url));
+            tvboxdEvent("iptv_result", "target=vlc scheme=" + safeScheme(url) + " ok=1");
         } catch (Exception e) {
             iptvLog("playback_handoff_failed", "target=vlc scheme=" + safeScheme(url) + " error=" + e.getClass().getSimpleName());
+            tvboxdEvent("iptv_result", "target=vlc scheme=" + safeScheme(url) + " ok=0 error=" + e.getClass().getSimpleName());
             i.setPackage(null);
             try {
                 startActivity(i);
                 iptvLog("playback_fallback", "target=implicit scheme=" + safeScheme(url));
+                tvboxdEvent("iptv_result", "target=implicit scheme=" + safeScheme(url) + " ok=1");
             } catch (Exception e2) {
                 iptvLog("playback_failed", "target=implicit scheme=" + safeScheme(url) + " error=" + e2.getClass().getSimpleName());
+                tvboxdEvent("iptv_result", "target=implicit scheme=" + safeScheme(url) + " ok=0 error=" + e2.getClass().getSimpleName());
                 Toast.makeText(this, "Нет плеера: " + e2.getMessage(), Toast.LENGTH_LONG).show();
             }
         }
+    }
+
+    /** Fire-and-forget sanitized event to tvboxd; never sends URLs or blocks the UI thread. */
+    static void tvboxdEvent(final String type, final String detail) {
+        new Thread(new Runnable() {
+            public void run() {
+                try {
+                    android.net.LocalSocket s = new android.net.LocalSocket();
+                    s.connect(new android.net.LocalSocketAddress("tvboxd"));
+                    java.io.PrintWriter out = new java.io.PrintWriter(
+                            new java.io.OutputStreamWriter(s.getOutputStream(), "UTF-8"), true);
+                    out.println("EVENT " + type + " iptv " + detail);
+                    s.close();
+                } catch (Exception ignored) { }
+            }
+        }, "iptv-tvboxd-event").start();
     }
 
     boolean nativePlayerTestEnabled() {
