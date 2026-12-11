@@ -67,6 +67,8 @@ public class MainActivity extends Activity {
     List<String> groupNames = new ArrayList<>();
     String cur;          // Открытая группа; null означает список групп.
     int groupPos;        // Позиция группы для восстановления при возврате.
+    List<String[]> activeList;   // Активный список каналов для PAGE/CH ±.
+    int activePos = -1;         // Текущая позиция в activeList.
     final LruCache<String, Bitmap> logos = new LruCache<>(200);
     final ExecutorService loader = Executors.newFixedThreadPool(4);
     final Handler indexUi = new Handler();
@@ -523,12 +525,35 @@ public class MainActivity extends Activity {
     /** Передаём VLC выбранную категорию, чтобы PAGE вверх/вниз переключали соседние каналы. */
     void playGroup(List<String[]> chans, int pos) {
         if (chans == null || chans.isEmpty() || pos < 0 || pos >= chans.size()) return;
+        activeList = chans;
+        activePos = pos;
         String[] ch = chans.get(pos);
         if (!nativePlayerTestEnabled()) {
             playVlcPlaylistAsync(chans, pos, ch[1], ch[0], ch[3]);
             return;
         }
         play(ch[0], ch[1], ch[3]);
+    }
+
+    /** PAGE/CH ± переключает на соседний канал активного списка с зацикливанием. */
+    void switchChannel(int delta) {
+        if (activeList == null || activeList.isEmpty() || activePos < 0) return;
+        int next = ((activePos + delta) % activeList.size() + activeList.size()) % activeList.size();
+        tvboxdEvent("iptv_channel_switch", "dir=" + (delta > 0 ? "down" : "up") + " pos=" + next + " of=" + activeList.size());
+        playGroup(activeList, next);
+    }
+
+    @Override
+    public boolean onKeyDown(int code, android.view.KeyEvent ev) {
+        if (code == android.view.KeyEvent.KEYCODE_PAGE_DOWN || code == android.view.KeyEvent.KEYCODE_CHANNEL_DOWN) {
+            switchChannel(1);
+            return true;
+        }
+        if (code == android.view.KeyEvent.KEYCODE_PAGE_UP || code == android.view.KeyEvent.KEYCODE_CHANNEL_UP) {
+            switchChannel(-1);
+            return true;
+        }
+        return super.onKeyDown(code, ev);
     }
 
     /** Пишет временный M3U вне UI, затем открывает его во VLC; при ошибке — одиночный URL. */
